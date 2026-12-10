@@ -167,7 +167,7 @@ export default function HealthTimeline({ user }: { user: any }) {
 
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
                     {/* Main Timeline Column */}
-                    <div className="lg:col-span-2 space-y-8 order-2 lg:order-1">
+                    <div className="lg:col-span-2 space-y-8 order-2 lg:order-1 min-w-0">
 
                         {/* Upcoming Events Section (Pinned at top) */}
                         {upcomingEvents.length > 0 && (
@@ -186,9 +186,9 @@ export default function HealthTimeline({ user }: { user: any }) {
                                                     <span className="text-base sm:text-lg">{new Date(event.eventDate).getDate()}</span>
                                                 </div>
                                             </div>
-                                            <div className="flex-1">
+                                            <div className="flex-1 min-w-0">
                                                 <h4 className="font-bold text-slate-900">{event.title}</h4>
-                                                <p className="text-sm text-slate-500 mt-1">{event.description || "No specific details"}</p>
+                                                <p className="text-sm text-slate-500 mt-1 break-words [overflow-wrap:anywhere]">{event.description || "No specific details"}</p>
                                                 <div className="mt-2 flex items-center gap-2">
                                                     <span className={`px-2 py-0.5 text-xs font-bold uppercase rounded-md border ${event.status === 'completed' ? 'bg-emerald-50 text-emerald-600 border-emerald-100' :
                                                         event.status === 'cancelled' ? 'bg-red-50 text-red-600 border-red-100' :
@@ -336,7 +336,7 @@ function TimelineCard({ event }: { event: TimelineEvent }) {
         const regex = new RegExp(`(${KEYS.map(k => k.replace(/'/g, "\\'")).join('|')}):`, 'g');
         const parts = desc.split(regex).map(s => s.trim()).filter(Boolean);
         if (parts.length <= 1) {
-            return <span>{desc}</span>;
+            return <span className="break-words [overflow-wrap:anywhere]">{desc}</span>;
         }
         const sections: { label: string; value: string }[] = [];
         for (let i = 0; i < parts.length; i++) {
@@ -345,7 +345,7 @@ function TimelineCard({ event }: { event: TimelineEvent }) {
                 i++;
             }
         }
-        if (sections.length === 0) return <span>{desc}</span>;
+        if (sections.length === 0) return <span className="break-words [overflow-wrap:anywhere]">{desc}</span>;
 
         const labelColors: Record<string, string> = {
             'Hospital': 'text-teal-700',
@@ -359,7 +359,7 @@ function TimelineCard({ event }: { event: TimelineEvent }) {
                 {sections.map(s => (
                     <p key={s.label} className="text-xs sm:text-sm">
                         <span className={`font-black ${labelColors[s.label] || 'text-slate-800'}`}>{s.label}: </span>
-                        <span className="text-slate-600">{s.value}</span>
+                        <span className="text-slate-600 break-words [overflow-wrap:anywhere]">{s.value}</span>
                     </p>
                 ))}
             </div>
@@ -367,6 +367,7 @@ function TimelineCard({ event }: { event: TimelineEvent }) {
     };
 
     const hasStructuredContent = event.description && /Hospital:|Diagnosis:|Prescribed:|Doctor's Advice:/.test(event.description);
+    const canExpand = Boolean(hasStructuredContent || (event.description && event.description.length > 120));
 
     return (
         <div className="relative pl-9 sm:pl-12 group">
@@ -381,7 +382,7 @@ function TimelineCard({ event }: { event: TimelineEvent }) {
             <motion.div
                 layout
                 onClick={handleCardClick}
-                className={`bg-white rounded-[16px] sm:rounded-[20px] p-3 sm:p-6 border border-slate-100 shadow-[0_2px_15px_-3px_rgba(0,0,0,0.07)] transition-all duration-300 ${isReport ? 'cursor-pointer hover:border-teal-500 hover:shadow-lg hover:shadow-teal-500/10 active:scale-[0.99]' : 'hover:shadow-lg hover:-translate-y-1 hover:border-teal-100'}`}
+                className={`overflow-hidden bg-white rounded-[16px] sm:rounded-[20px] p-3 sm:p-6 border border-slate-100 shadow-[0_2px_15px_-3px_rgba(0,0,0,0.07)] transition-all duration-300 ${isReport ? 'cursor-pointer hover:border-teal-500 hover:shadow-lg hover:shadow-teal-500/10 active:scale-[0.99]' : 'hover:shadow-lg hover:-translate-y-1 hover:border-teal-100'}`}
             >
                 <div className="flex flex-row justify-between items-start gap-2.5 sm:gap-4 mb-2 sm:mb-3">
                     <div className="flex items-start gap-3 sm:gap-4 flex-1 min-w-0 pr-2">
@@ -410,9 +411,9 @@ function TimelineCard({ event }: { event: TimelineEvent }) {
                     </span>
                 </div>
 
-                {/* Description — hidden for structured content, always shown for others */}
-                {!hasStructuredContent && (
-                    <div className="pl-[3rem] sm:pl-16 text-slate-500 font-medium text-xs sm:text-sm leading-relaxed mb-2 sm:mb-4">
+                {/* Description — hidden for structured content or when expanded */}
+                {!hasStructuredContent && !isExpanded && (
+                    <div className="pl-[3rem] sm:pl-16 text-slate-500 font-medium text-xs sm:text-sm leading-relaxed mb-2 sm:mb-4 break-words [overflow-wrap:anywhere] line-clamp-2">
                         {event.description || "No description provided."}
                     </div>
                 )}
@@ -424,7 +425,7 @@ function TimelineCard({ event }: { event: TimelineEvent }) {
                             View Report
                             <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 transition-transform group-hover:translate-x-1" />
                         </div>
-                    ) : (
+                    ) : canExpand ? (
                         <button
                             onClick={(e) => {
                                 e.stopPropagation();
@@ -435,7 +436,7 @@ function TimelineCard({ event }: { event: TimelineEvent }) {
                             {isExpanded ? "Hide Details" : "Show Details"}
                             <ChevronDown className={`w-3.5 h-3.5 sm:w-4 sm:h-4 transition-transform ${isExpanded ? 'rotate-180' : ''}`} />
                         </button>
-                    )}
+                    ) : null}
                 </div>
 
                 {/* Expanded section */}
@@ -450,7 +451,7 @@ function TimelineCard({ event }: { event: TimelineEvent }) {
                             <div className="pt-3 mt-3 border-t border-slate-100 pb-1">
                                 {hasStructuredContent
                                     ? parseDescription(event.description)
-                                    : <p className="text-sm text-slate-600 font-medium leading-relaxed">{event.description || "No additional notes."}</p>
+                                    : <p className="text-sm text-slate-600 font-medium leading-relaxed break-words [overflow-wrap:anywhere]">{event.description || "No additional notes."}</p>
                                 }
                             </div>
                         </motion.div>

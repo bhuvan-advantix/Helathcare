@@ -56,11 +56,14 @@ export default function AIEarlyDetectionCard({ data, patientName = "Patient", is
     const [selectedFlag, setSelectedFlag] = useState<EarlyRiskFlag | null>(data.detectedRisks[0] || null);
 
     const hasRisks = data.detectedRisks.length > 0;
+    const isInsufficientData = data.overallRiskLevel === 'Insufficient Data';
     const isCritical = data.overallRiskLevel === 'Critical Alert';
     const isElevated = data.overallRiskLevel === 'Elevated Risk';
     const isModerate = data.overallRiskLevel === 'Moderate Watch';
 
-    const bannerCls = isCritical
+    const bannerCls = isInsufficientData
+        ? 'bg-slate-50 border-slate-200 text-slate-900'
+        : isCritical
         ? 'bg-red-50 border-red-200 text-red-900'
         : isElevated
         ? 'bg-orange-50 border-orange-200 text-orange-900'
@@ -68,7 +71,7 @@ export default function AIEarlyDetectionCard({ data, patientName = "Patient", is
         ? 'bg-amber-50 border-amber-200 text-amber-900'
         : 'bg-emerald-50 border-emerald-200 text-emerald-900';
 
-    const bannerIconCls = isCritical ? 'bg-red-500' : isElevated ? 'bg-orange-500' : isModerate ? 'bg-amber-500' : 'bg-emerald-500';
+    const bannerIconCls = isInsufficientData ? 'bg-slate-500' : isCritical ? 'bg-red-500' : isElevated ? 'bg-orange-500' : isModerate ? 'bg-amber-500' : 'bg-emerald-500';
 
     return (
         <div className="w-full font-sans">
@@ -78,6 +81,8 @@ export default function AIEarlyDetectionCard({ data, patientName = "Patient", is
                     <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${bannerIconCls}`}>
                         {hasRisks
                             ? <AlertTriangle className="w-4 h-4 text-white" />
+                            : isInsufficientData
+                            ? <Info className="w-4 h-4 text-white" />
                             : <CheckCircle2 className="w-4 h-4 text-white" />
                         }
                     </div>
@@ -86,7 +91,9 @@ export default function AIEarlyDetectionCard({ data, patientName = "Patient", is
                             <span className="text-xs font-black uppercase tracking-wider opacity-70">{data.overallRiskLevel}</span>
                             <span className="text-slate-300">·</span>
                             <span className="text-xs font-bold truncate">
-                                {hasRisks
+                                {isInsufficientData
+                                    ? 'No data yet. Upload a lab report to run the screening.'
+                                    : hasRisks
                                     ? `Early indicators detected for: ${data.detectedRisks.map(r => getDiseaseShortName(r)).join(' · ')}`
                                     : 'All health parameters within normal baseline — no early risk flags detected.'}
                             </span>
@@ -123,12 +130,9 @@ export default function AIEarlyDetectionCard({ data, patientName = "Patient", is
                                 <div>
                                     <h3 className="text-base font-black text-white tracking-tight flex items-center gap-2">
                                         Niraiva AI — Early Disease Detection
-                                        <span className="text-[10px] font-bold bg-teal-500/20 text-teal-300 border border-teal-500/30 px-2 py-0.5 rounded-full uppercase tracking-wider">
-                                            12-Month Analysis
-                                        </span>
                                     </h3>
                                     <p className="text-xs text-slate-400 mt-0.5">
-                                        Longitudinal biomarker screening for <span className="text-teal-300 font-semibold">{patientName}</span>
+                                        Biomarker screening for <span className="text-teal-300 font-semibold">{patientName}</span>
                                     </p>
                                 </div>
                             </div>
@@ -136,9 +140,13 @@ export default function AIEarlyDetectionCard({ data, patientName = "Patient", is
                             <div className="flex items-center gap-3 z-10">
                                 <div className="text-right">
                                     <p className="text-[10px] text-slate-400 uppercase font-bold tracking-wider">Risk Score</p>
-                                    <p className="text-2xl font-black text-white font-mono leading-none">{data.riskScore}<span className="text-sm text-slate-400 font-bold">/100</span></p>
+                                    <p className="text-2xl font-black text-white font-mono leading-none">
+                                        {data.riskScore === null ? '-' : data.riskScore}
+                                        {data.riskScore !== null && <span className="text-sm text-slate-400 font-bold">/100</span>}
+                                    </p>
                                 </div>
                                 <div className={`px-3 py-1.5 rounded-xl text-xs font-black uppercase tracking-wide border ${
+                                    isInsufficientData ? 'bg-slate-500/20 text-slate-300 border-slate-500/30' :
                                     isCritical ? 'bg-red-500/20 text-red-300 border-red-500/30' :
                                     isElevated ? 'bg-orange-500/20 text-orange-300 border-orange-500/30' :
                                     isModerate ? 'bg-amber-500/20 text-amber-300 border-amber-500/30' :
@@ -150,7 +158,14 @@ export default function AIEarlyDetectionCard({ data, patientName = "Patient", is
                         </div>
 
                         <div className="p-5 sm:p-6 space-y-5">
-                            {!hasRisks ? (
+                            {isInsufficientData ? (
+                                <div className="flex items-center gap-4 p-5 bg-slate-50 rounded-2xl border border-slate-200">
+                                    <Info className="w-8 h-8 text-slate-500 shrink-0" />
+                                    <div>
+                                        <p className="font-bold text-slate-900 text-sm">No data yet. Upload a lab report to run the screening.</p>
+                                    </div>
+                                </div>
+                            ) : !hasRisks ? (
                                 <div className="flex items-center gap-4 p-5 bg-emerald-50 rounded-2xl border border-emerald-100">
                                     <CheckCircle2 className="w-8 h-8 text-emerald-500 shrink-0" />
                                     <div>

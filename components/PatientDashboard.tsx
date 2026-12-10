@@ -416,7 +416,56 @@ const InfoItem = ({ label, value, badges }: { label: string, value?: string | nu
     </div>
 );
 
-const HealthMetricCard = ({ title, value, unit, status, date }: any) => {
+function evaluateStatusFromRange(value: string | null, referenceRange?: string | null, storedStatus?: string | null): string {
+    if (!value) return 'unknown';
+
+    const compareSingle = (num: number, rangeStr: string): string | null => {
+        const r = rangeStr.trim();
+        const dashMatch = r.match(/^(\d+(?:\.\d+)?)\s*[-–]\s*(\d+(?:\.\d+)?)$/);
+        if (dashMatch) {
+            const low = parseFloat(dashMatch[1]);
+            const high = parseFloat(dashMatch[2]);
+            if (num < low) return 'Low';
+            if (num > high) return 'High';
+            return 'Normal';
+        }
+        const ltMatch = r.match(/^<=?\s*(\d+(?:\.\d+)?)$/);
+        if (ltMatch) {
+            const max = parseFloat(ltMatch[1]);
+            return num <= max ? 'Normal' : 'High';
+        }
+        const gtMatch = r.match(/^>=?\s*(\d+(?:\.\d+)?)$/);
+        if (gtMatch) {
+            const min = parseFloat(gtMatch[1]);
+            return num >= min ? 'Normal' : 'Low';
+        }
+        return null;
+    };
+
+    if (referenceRange && referenceRange.trim()) {
+        const bpVal = value.match(/^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/);
+        const bpRef = referenceRange.match(/^([^/]+)\s*\/\s*([^/]+)$/);
+        if (bpVal && bpRef) {
+            const sysStatus = compareSingle(parseFloat(bpVal[1]), bpRef[1]);
+            const diaStatus = compareSingle(parseFloat(bpVal[2]), bpRef[2]);
+            if (sysStatus && diaStatus) {
+                if (sysStatus !== 'Normal') return sysStatus;
+                if (diaStatus !== 'Normal') return diaStatus;
+                return 'Normal';
+            }
+        } else {
+            const num = parseFloat(value.replace(/[^0-9.]/g, ''));
+            if (!isNaN(num)) {
+                const res = compareSingle(num, referenceRange);
+                if (res) return res;
+            }
+        }
+    }
+
+    return storedStatus && storedStatus.trim() ? storedStatus.trim() : 'unknown';
+}
+
+const HealthMetricCard = ({ title, value, unit, status, date, referenceRange, historyPoints }: { title: string, value: string | null, unit: string, status?: string, date?: string | null, referenceRange?: string | null, historyPoints?: number[] }) => {
     // Format date nicely
     const formatDate = (dateStr: string | null) => {
         if (!dateStr) return '-';
@@ -441,14 +490,10 @@ const HealthMetricCard = ({ title, value, unit, status, date }: any) => {
 
     const finalValue = cleanValue(value);
 
-    // Logic: If there is a value but no status, treat as "Normal"
-    let displayStatus = status;
-    if (!displayStatus && finalValue) {
-        displayStatus = 'Normal';
-    }
-
-    const s = (displayStatus || '').toLowerCase();
+    const displayStatus = finalValue ? evaluateStatusFromRange(finalValue, referenceRange, status) : 'unknown';
+    const s = displayStatus.toLowerCase();
     const isWarningOrHigh = s.includes('high') || s.includes('low') || s.includes('critical') || s.includes('elevated') || s.includes('abnormal') || s.includes('warning');
+    const isUnknown = s === 'unknown';
 
     // Status Badge Details
     let badgeText = s;
@@ -456,6 +501,9 @@ const HealthMetricCard = ({ title, value, unit, status, date }: any) => {
     if (isWarningOrHigh) {
         badgeText = s.includes('low') ? 'low' : s.includes('high') ? 'elevated' : 'abnormal';
         badgeStyle = "bg-red-50 text-red-600 ring-red-300 font-extrabold";
+    } else if (isUnknown) {
+        badgeText = 'unknown';
+        badgeStyle = "bg-slate-100 text-slate-600 ring-slate-200 font-semibold";
     } else {
         badgeText = 'normal';
     }
@@ -465,22 +513,9 @@ const HealthMetricCard = ({ title, value, unit, status, date }: any) => {
     let trendText = "baseline range";
     let trendStyle = "text-slate-500";
 
-    // Enhanced trend & sparkline points for tumor markers
-    const getSparklineData = (tName: string) => {
-        const n = (tName || '').toLowerCase();
-        if (n.includes('free psa')) return { points: [14.0, 12.5, 11.0], velocity: '↓ 21.4% (from 14% 3 mos ago)' };
-        if (n.includes('ca 15-3')) return { points: [22.0, 19.5, 17.0], velocity: '↓ from 22.0 U/mL (3 mos ago)' };
-        if (n.includes('cea')) return { points: [42.0, 18.4, 8.6], velocity: '↓ 79.5% from 42.0 ng/mL' };
-        if (n.includes('psa')) return { points: [8.9, 5.1, 2.4], velocity: '↓ 73% velocity drop' };
-        if (n.includes('cyfra')) return { points: [6.8, 5.2, 4.1], velocity: '↓ 39.7% reduction (3 mos ago)' };
-        return null;
-    };
-    const sparkData = getSparklineData(title);
+    const sparkPoints = historyPoints && historyPoints.length >= 2 ? historyPoints : null;
 
-    if (sparkData) {
-        trendArrow = "↓";
-        trendText = sparkData.velocity;
-    } else if (s.includes('high') || s.includes('elevated')) {
+    if (s.includes('high') || s.includes('elevated')) {
         trendArrow = "↑";
         trendText = "above range";
         trendStyle = "text-red-600 font-extrabold";
@@ -488,6 +523,10 @@ const HealthMetricCard = ({ title, value, unit, status, date }: any) => {
         trendArrow = "↓";
         trendText = "below range";
         trendStyle = "text-red-600 font-extrabold";
+    } else if (isUnknown) {
+        trendArrow = "•";
+        trendText = "no reference range";
+        trendStyle = "text-slate-400 font-medium";
     } else if (s === 'normal' || s === '') {
         trendArrow = "✓";
         trendText = "normal baseline";
@@ -495,7 +534,7 @@ const HealthMetricCard = ({ title, value, unit, status, date }: any) => {
     }
 
     return (
-        <div className="group bg-white rounded-2xl p-5 border border-slate-100 shadow-sm hover:shadow-lg hover:border-teal-200 transition-all duration-300 hover:-translate-y-1 cursor-pointer flex flex-col justify-between h-[185px] relative overflow-hidden">
+        <div className={`group rounded-2xl p-5 border shadow-sm transition-all duration-300 cursor-pointer flex flex-col justify-between h-[185px] relative overflow-hidden ${finalValue ? 'bg-white border-slate-100 hover:shadow-lg hover:border-teal-200 hover:-translate-y-1' : 'bg-slate-50 border-slate-200/80 hover:border-slate-300'}`}>
             {/* Top row: Title and Status badge */}
             <div className="flex justify-between items-start relative z-10">
                 <h3 className="text-[15px] font-semibold text-slate-900 leading-tight pr-2 group-hover:text-teal-700 transition-colors">{title}</h3>
@@ -509,18 +548,24 @@ const HealthMetricCard = ({ title, value, unit, status, date }: any) => {
             {/* Value, Unit and Sparkline */}
             <div className="flex items-end justify-between mt-auto mt-2">
                 <div className="flex items-baseline gap-1">
-                    <span className={`text-3xl font-bold leading-none ${finalValue ? (isWarningOrHigh ? 'text-red-600' : 'text-emerald-600') : 'text-slate-900'}`}>
-                        {finalValue || "-"}
-                    </span>
-                    {finalValue && <span className="text-[11px] font-medium text-slate-500 pb-0.5">{unit}</span>}
+                    {finalValue ? (
+                        <>
+                            <span className={`text-3xl font-bold leading-none ${isWarningOrHigh ? 'text-red-600' : isUnknown ? 'text-slate-700' : 'text-emerald-600'}`}>
+                                {finalValue}
+                            </span>
+                            <span className="text-[11px] font-medium text-slate-500 pb-0.5">{unit}</span>
+                        </>
+                    ) : (
+                        <span className="text-lg font-semibold leading-none text-slate-400">No data</span>
+                    )}
                 </div>
 
                 {/* SVG Mini Sparkline */}
-                {sparkData && (
+                {sparkPoints && (
                     <div className="shrink-0 pb-1">
                         <svg width="48" height="18" className="overflow-visible">
                             {(() => {
-                                const pts = sparkData.points;
+                                const pts = sparkPoints;
                                 const min = Math.min(...pts);
                                 const max = Math.max(...pts) || 1;
                                 const range = (max - min) || 1;
@@ -553,14 +598,14 @@ const HealthMetricCard = ({ title, value, unit, status, date }: any) => {
                         <span className="truncate">{trendText}</span>
                     </div>
                 ) : (
-                    <div className="text-[11px] font-medium text-slate-300">No data</div>
+                    <div className="text-[11px] font-medium text-slate-400">Upload a lab report</div>
                 )}
             </div>
 
             {/* Date and Action Link */}
             <div className="mt-2 flex items-center justify-between relative z-10">
                 <p className="text-[10px] text-slate-400">
-                    {finalValue ? `Last updated: ${formatDate(date)}` : ' '}
+                    {finalValue ? `Last updated: ${formatDate(date ?? null)}` : ' '}
                 </p>
                 <div className="text-[10px] font-bold text-teal-600 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity duration-300">
                     View <ArrowUpRight className="w-3 h-3" />
@@ -1540,6 +1585,7 @@ export default function PatientDashboard({ data }: DashboardProps) {
             value: typeof data === 'object' ? data?.value : String(data),
             unit: data?.unit || '',
             status: data?.status || '',
+            referenceRange: data?.referenceRange || null,
             testDate: data?.testDate || ''
         }));
 
@@ -1591,65 +1637,78 @@ export default function PatientDashboard({ data }: DashboardProps) {
                         {/* General Wellness & Metabolic Baseline */}
 
                         {(() => {
-                            const cardPool: any[] = [];
-                            const addedNames = new Set<string>();
+                            const slots = [
+                                { title: 'Blood Pressure', unit: 'mmHg', aliases: ['blood pressure', 'bp', 'systolic/diastolic'] },
+                                { title: 'Blood Glucose', unit: 'mg/dL', aliases: ['blood glucose', 'glucose', 'fasting blood sugar', 'fbs', 'random blood sugar', 'rbs'] },
+                                { title: 'HbA1c', unit: '%', aliases: ['hba1c', 'hemoglobin a1c', 'glycated hemoglobin', 'a1c'] },
+                                { title: 'Total Cholesterol', unit: 'mg/dL', aliases: ['total cholesterol', 'cholesterol', 'serum cholesterol'] },
+                            ];
 
-                            if (oncologyBrief.hasOncologyData && oncologyBrief.markers && oncologyBrief.markers.length > 0) {
-                                oncologyBrief.markers.forEach(m => {
-                                    const lowerName = m.name.toLowerCase();
-                                    if (!addedNames.has(lowerName)) {
-                                        addedNames.add(lowerName);
-                                        cardPool.push({
-                                            title: m.name,
-                                            value: m.value,
-                                            unit: m.unit || '',
-                                            status: m.status || 'Normal',
-                                            date: m.date || null,
+                            const paramEntries = healthParameters ? Object.entries(healthParameters) : [];
+
+                            const finalCards = slots.map(slot => {
+                                const matches: Array<{ value: string; unit: string; status?: string; referenceRange?: string | null; date?: string | null }> = [];
+
+                                paramEntries.forEach(([key, p]: [string, any]) => {
+                                    if (p && p.value && slot.aliases.some(a => key.toLowerCase().includes(a))) {
+                                        matches.push({
+                                            value: String(p.value),
+                                            unit: p.unit || slot.unit,
+                                            status: p.status,
+                                            referenceRange: p.referenceRange || null,
+                                            date: p.testDate || null,
                                         });
                                     }
                                 });
-                            }
 
-                            if (healthParameters) {
-                                Object.keys(healthParameters).forEach(key => {
-                                    const lowerKey = key.toLowerCase();
-                                    if (!addedNames.has(lowerKey)) {
-                                        const p = healthParameters[key];
-                                        if (p && p.value) {
-                                            addedNames.add(lowerKey);
-                                            cardPool.push({
-                                                title: key,
-                                                value: p.value,
-                                                unit: p.unit || '',
-                                                status: p.status || 'Normal',
-                                                date: p.testDate || null,
-                                            });
+                                if (labReportsData && labReportsData.length > 0) {
+                                    labReportsData.forEach((report: any) => {
+                                        try {
+                                            const parsed = typeof report.extractedData === 'string'
+                                                ? JSON.parse(report.extractedData)
+                                                : report.extractedData;
+                                            const categories = parsed?.testResults || (Array.isArray(parsed) ? parsed : []);
+                                            if (Array.isArray(categories)) {
+                                                categories.forEach((cat: any) => {
+                                                    (cat?.tests || []).forEach((t: any) => {
+                                                        const name = (t?.name || '').toLowerCase();
+                                                        if (t?.value && slot.aliases.some(a => name.includes(a))) {
+                                                            matches.push({
+                                                                value: String(t.value),
+                                                                unit: t.unit || slot.unit,
+                                                                status: t.status,
+                                                                referenceRange: t.referenceRange || null,
+                                                                date: report.reportDate || null,
+                                                            });
+                                                        }
+                                                    });
+                                                });
+                                            }
+                                        } catch {
+                                            // Ignore malformed extractedData
                                         }
-                                    }
-                                });
-                            }
-
-                            const defaults = [
-                                { title: 'Blood Pressure', value: '122/76', unit: 'mmHg', status: 'Normal' },
-                                { title: 'Blood Glucose', value: '94', unit: 'mg/dL', status: 'Normal' },
-                                { title: 'HbA1c', value: '5.6', unit: '%', status: 'Normal' },
-                                { title: 'Total Cholesterol', value: '176', unit: 'mg/dL', status: 'Normal' }
-                            ];
-
-                            defaults.forEach(d => {
-                                if (!addedNames.has(d.title.toLowerCase())) {
-                                    addedNames.add(d.title.toLowerCase());
-                                    cardPool.push(d);
+                                    });
                                 }
-                            });
 
-                            const abnormal = cardPool.filter(c => {
-                                const s = (c.status || '').toLowerCase();
-                                return s.includes('high') || s.includes('low') || s.includes('elevated') || s.includes('abnormal') || s.includes('critical') || s.includes('warning');
-                            });
+                                matches.sort((a, b) => new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime());
+                                const latest = matches[0];
 
-                            const normal = cardPool.filter(c => !abnormal.includes(c));
-                            const finalCards = [...abnormal, ...normal].slice(0, 4);
+                                const datedNumericPoints = matches
+                                    .filter(m => m.date)
+                                    .sort((a, b) => new Date(a.date!).getTime() - new Date(b.date!).getTime())
+                                    .map(m => parseFloat(m.value.replace(/[^0-9.]/g, '')))
+                                    .filter(n => !isNaN(n));
+
+                                return {
+                                    title: slot.title,
+                                    value: latest ? latest.value : null,
+                                    unit: latest ? latest.unit : slot.unit,
+                                    status: latest?.status,
+                                    referenceRange: latest?.referenceRange,
+                                    date: latest?.date || null,
+                                    historyPoints: datedNumericPoints.length >= 2 ? datedNumericPoints : undefined,
+                                };
+                            });
 
                             return (
                                 <motion.div variants={itemVariants} id="section-health-parameters">
@@ -1675,6 +1734,8 @@ export default function PatientDashboard({ data }: DashboardProps) {
                                                     unit={card.unit}
                                                     status={card.status}
                                                     date={card.date}
+                                                    referenceRange={card.referenceRange}
+                                                    historyPoints={card.historyPoints}
                                                 />
                                             </Link>
                                         ))}
