@@ -101,7 +101,11 @@ export async function chatWithHealthBot(message: string, context: string) {
             })
         });
 
-        if (!response.ok) throw new Error("AI API Failed");
+        if (!response.ok) {
+        const errText = await response.text();
+        console.error("AI API error:", response.status, errText);
+        throw new Error("AI API Failed");
+        }
 
         const data = await response.json();
         return { reply: data.choices[0].message.content };

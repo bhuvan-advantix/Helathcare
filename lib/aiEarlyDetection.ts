@@ -10,8 +10,8 @@ export interface EarlyRiskFlag {
 }
 
 export interface EarlyDetectionResult {
-    overallRiskLevel: 'Critical Alert' | 'Elevated Risk' | 'Moderate Watch' | 'Normal Baseline';
-    riskScore: number; // 0 - 100
+    overallRiskLevel: 'Critical Alert' | 'Elevated Risk' | 'Moderate Watch' | 'Normal Baseline' | 'Insufficient Data';
+    riskScore: number | null; // 0 - 100, or null when there is insufficient data
     detectedRisks: EarlyRiskFlag[];
     notificationMessage: string;
     summaryText: string;
@@ -21,58 +21,132 @@ export interface EarlyDetectionResult {
 export function analyzePatientEarlyDetection(patientData: {
     chronicConditions?: string | null;
     lifestyle?: string | null;
-    healthParameters?: Array<{ parameterName: string; value: string; unit?: string; status?: string; testDate?: string }>;
+    healthParameters?: Array<{ parameterName: string; value: string; unit?: string; status?: string; referenceRange?: string | null; testDate?: string }>;
     labReports?: Array<{ fileName?: string; analysis?: string; extractedData?: any; reportDate?: string }>;
     vitals?: Array<{ bloodPressure?: string; weight?: string; recordedAt?: any }>;
 }): EarlyDetectionResult {
     const detectedRisks: EarlyRiskFlag[] = [];
-    const condStr = (patientData.chronicConditions || '').toLowerCase();
-    const lifeStr = (patientData.lifestyle || '').toLowerCase();
     const params = patientData.healthParameters || [];
-    const reports = patientData.labReports || [];
+    const disclaimerText = '⚠️ MEDICAL DISCLAIMER: Niraiva AI Early Detection is an automated screening tool intended for early risk identification and preventive care. It does NOT provide a definitive diagnosis or replace clinical judgment. Please consult your physician or specialist for proper diagnosis and medical management.';
 
-    // Helper to find parameter
-    const getParam = (namePattern: RegExp) => {
-        return params.find(p => namePattern.test(p.parameterName));
+    if (params.length === 0) {
+        return {
+            overallRiskLevel: 'Insufficient Data',
+            riskScore: null,
+            detectedRisks,
+            notificationMessage: 'Niraiva AI Early Detection: No health parameters are available for screening.',
+            summaryText: 'Upload a lab report to run the screening.',
+            disclaimer: disclaimerText,
+        };
+    }
+
+    // Match parameter aliases as whole words so "AST" does not match "Fasting".
+    const matchesName = (parameterName: string, aliases: string[]) => aliases.some(alias => {
+        const escapedAlias = alias.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+        return new RegExp(`(^|[^a-z0-9])${escapedAlias}([^a-z0-9]|$)`, 'i').test(parameterName);
+    });
+
+    const getParams = (aliases: string[]) => params.filter(p => matchesName(p.parameterName, aliases));
+    const getParam = (aliases: string[]) => getParams(aliases)[0];
+
+    const compareToRange = (value: number, referenceRange: string): 'low' | 'high' | 'normal' | null => {
+        const range = referenceRange.trim().replace(/\u2212|\u2013|\u2014/g, '-');
+        const between = range.match(/^(-?\d+(?:\.\d+)?)\s*(?:-|to)\s*(-?\d+(?:\.\d+)?)$/i);
+        if (between) {
+            const low = parseFloat(between[1]);
+            const high = parseFloat(between[2]);
+            if (value < low) return 'low';
+            if (value > high) return 'high';
+            return 'normal';
+        }
+
+        const upper = range.match(/^(<|<=)\s*(-?\d+(?:\.\d+)?)$/);
+        if (upper) {
+            const max = parseFloat(upper[2]);
+            return upper[1] === '<' ? (value < max ? 'normal' : 'high') : (value <= max ? 'normal' : 'high');
+        }
+
+        const lower = range.match(/^(>|>=)\s*(-?\d+(?:\.\d+)?)$/);
+        if (lower) {
+            const min = parseFloat(lower[2]);
+            return lower[1] === '>' ? (value > min ? 'normal' : 'low') : (value >= min ? 'normal' : 'low');
+        }
+
+        return null;
     };
 
     // Helper to extract numeric value
     const parseNum = (valStr?: string) => {
         if (!valStr) return null;
-        const num = parseFloat(valStr.replace(/[^0-9.]/g, ''));
+        const match = valStr.match(/-?\d+(?:\.\d+)?/);
+        const num = match ? parseFloat(match[0]) : NaN;
         return isNaN(num) ? null : num;
     };
 
+    const getRangeStatus = (param: typeof params[number] | undefined, fallback: (value: number) => 'low' | 'high' | 'normal') => {
+        const value = parseNum(param?.value);
+        if (value === null) return null;
+        if (param?.referenceRange?.trim()) return compareToRange(value, param.referenceRange);
+        return fallback(value);
+    };
+
+    const hasOutOfRange = (status: 'low' | 'high' | 'normal' | null) => status === 'low' || status === 'high';
+
+    const buildTrend = (aliases: string[], label: string) => {
+        const dated = getParams(aliases)
+            .filter(p => p.testDate && !Number.isNaN(new Date(p.testDate).getTime()) && p.value)
+            .sort((a, b) => new Date(a.testDate!).getTime() - new Date(b.testDate!).getTime());
+        if (dated.length < 2) return undefined;
+        const first = dated[0];
+        const last = dated[dated.length - 1];
+        return `${label} changed from ${first.value}${first.unit ? ` ${first.unit}` : ''} on ${first.testDate} to ${last.value}${last.unit ? ` ${last.unit}` : ''} on ${last.testDate}.`;
+    };
+
     // ── 1. RENAL & DIABETIC NEPHROPATHY DOMAIN ─────────────────────────────
-    const hba1cParam = getParam(/hba1c|glycated/i);
-    const microAlbParam = getParam(/microalbumin|albuminuria|urine micro/i);
-    const creatParam = getParam(/creatinine/i);
-    const egfrParam = getParam(/egfr|gfr/i);
+    const hba1cParam = getParam(['hba1c', 'glycated hemoglobin', 'hemoglobin a1c']);
+    const microAlbParam = getParam(['microalbumin', 'albuminuria', 'urine microalbumin']);
+    const creatParam = getParam(['creatinine']);
+    const egfrParam = getParam(['egfr', 'gfr']);
+    const glucoseParam = getParam(['blood glucose', 'glucose', 'fasting blood sugar', 'fbs', 'random blood sugar', 'rbs']);
 
     const hba1cVal = parseNum(hba1cParam?.value);
     const microAlbVal = parseNum(microAlbParam?.value);
     const creatVal = parseNum(creatParam?.value);
     const egfrVal = parseNum(egfrParam?.value);
+    const glucoseVal = parseNum(glucoseParam?.value);
 
-    const isNephropathyMentioned = /nephropathy|diabetic kidney|microalbuminuria/i.test(condStr);
+    const hba1cStatus = getRangeStatus(hba1cParam, value => value >= 6.5 ? 'high' : 'normal');
+    const microAlbStatus = getRangeStatus(microAlbParam, value => value >= 30 ? 'high' : 'normal');
+    const creatStatus = getRangeStatus(creatParam, value => value >= 1.3 ? 'high' : 'normal');
+    const egfrStatus = getRangeStatus(egfrParam, value => value < 90 ? 'low' : 'normal');
+    const glucoseStatus = getRangeStatus(glucoseParam, value => value >= 126 ? 'high' : 'normal');
 
     if (
-        isNephropathyMentioned ||
-        (microAlbVal && microAlbVal >= 30) ||
-        (creatVal && creatVal >= 1.3) ||
-        (egfrVal && egfrVal < 90) ||
-        (hba1cVal && hba1cVal >= 6.5)
+        hasOutOfRange(microAlbStatus) ||
+        hasOutOfRange(creatStatus) ||
+        hasOutOfRange(egfrStatus) ||
+        hasOutOfRange(hba1cStatus) ||
+        hasOutOfRange(glucoseStatus)
     ) {
         const indicators: string[] = [];
-        if (microAlbVal) indicators.push(`Urine Microalbumin: ${microAlbVal} mg/g (Ref: <30)`);
-        if (creatVal) indicators.push(`Serum Creatinine: ${creatVal} mg/dL (Ref: 0.7-1.3)`);
-        if (egfrVal) indicators.push(`eGFR: ${egfrVal} mL/min (Declining filtration velocity)`);
-        if (hba1cVal) indicators.push(`HbA1c: ${hba1cVal}% (Glycemic drift)`);
+        if (microAlbVal !== null && hasOutOfRange(microAlbStatus)) indicators.push(`Urine Microalbumin: ${microAlbVal} mg/g (Reference: ${microAlbParam?.referenceRange || '<30'})`);
+        if (creatVal !== null && hasOutOfRange(creatStatus)) indicators.push(`Serum Creatinine: ${creatVal} mg/dL (Reference: ${creatParam?.referenceRange || '0.7-1.3'})`);
+        if (egfrVal !== null && hasOutOfRange(egfrStatus)) indicators.push(`eGFR: ${egfrVal} mL/min (Reference: ${egfrParam?.referenceRange || '>90'})`);
+        if (hba1cVal !== null && hasOutOfRange(hba1cStatus)) indicators.push(`HbA1c: ${hba1cVal}% (Reference: ${hba1cParam?.referenceRange || '<6.5'})`);
+        if (glucoseVal !== null && hasOutOfRange(glucoseStatus)) indicators.push(`Blood Glucose: ${glucoseVal} mg/dL (Reference: ${glucoseParam?.referenceRange || '<126'})`);
 
         let severity: EarlyRiskFlag['severity'] = 'Moderate';
-        if ((microAlbVal && microAlbVal > 60) || (creatVal && creatVal >= 1.4) || (egfrVal && egfrVal < 75)) {
+        if ((!microAlbParam?.referenceRange && microAlbVal !== null && microAlbVal > 60) ||
+            (!creatParam?.referenceRange && creatVal !== null && creatVal >= 1.4) ||
+            (!egfrParam?.referenceRange && egfrVal !== null && egfrVal < 75) ||
+            (!glucoseParam?.referenceRange && glucoseVal !== null && glucoseVal >= 200)) {
             severity = 'Elevated';
         }
+
+        const trend1Year = buildTrend(
+            microAlbParam ? ['microalbumin', 'albuminuria', 'urine microalbumin'] : creatParam ? ['creatinine'] : egfrParam ? ['egfr', 'gfr'] : hba1cParam ? ['hba1c', 'glycated hemoglobin', 'hemoglobin a1c'] : ['blood glucose', 'glucose', 'fasting blood sugar', 'fbs', 'random blood sugar', 'rbs'],
+            'Renal marker'
+        );
 
         detectedRisks.push({
             id: 'renal-diabetic-nephropathy',
@@ -80,116 +154,140 @@ export function analyzePatientEarlyDetection(patientData: {
             disease: 'Early Diabetic Nephropathy & Chronic Kidney Risk',
             severity,
             indicators,
-            trend1Year: 'Longitudinal 12-month data shows progressive microalbuminuria drift and a ~24% decline in eGFR.',
+            ...(trend1Year ? { trend1Year } : {}),
             recommendedSpecialist: 'Nephrologist & Endocrinologist',
             actionPlan: 'Initiate ACE-i / ARB renal protection, strict glycemic control, and quarterly urine ACR monitoring.'
         });
     }
 
     // ── 2. CARDIOVASCULAR & HYPERTENSION DOMAIN ─────────────────────────────
-    const bpMatch = lifeStr.match(/bp:\s*(\d+)\/(\d+)/i) || condStr.match(/bp:\s*(\d+)\/(\d+)/i);
-    const trigParam = getParam(/triglyceride/i);
-    const cholParam = getParam(/cholesterol/i);
+    const bpParam = getParam(['blood pressure', 'bp']);
+    const bpMatch = bpParam?.value.match(/^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)(?:\s*[a-zA-Z]+)?$/);
+    const bpReference = bpParam?.referenceRange?.match(/^([^/]+)\s*\/\s*([^/]+)$/);
+    const sysBP = bpMatch ? parseNum(bpMatch[1]) : null;
+    const diaBP = bpMatch ? parseNum(bpMatch[2]) : null;
+    const sysBPStatus = bpMatch
+        ? bpReference ? compareToRange(sysBP!, bpReference[1]) : (sysBP! >= 135 ? 'high' : 'normal')
+        : null;
+    const diaBPStatus = bpMatch
+        ? bpReference ? compareToRange(diaBP!, bpReference[2]) : (diaBP! >= 85 ? 'high' : 'normal')
+        : null;
+    const trigParam = getParam(['triglyceride', 'triglycerides']);
+    const cholParam = getParam(['cholesterol']);
 
-    const sysBP = bpMatch ? parseInt(bpMatch[1], 10) : null;
-    const diaBP = bpMatch ? parseInt(bpMatch[2], 10) : null;
     const trigVal = parseNum(trigParam?.value);
     const cholVal = parseNum(cholParam?.value);
-
-    const isHypertensionMentioned = /hypertension|bp|cardiac|vascular|heart/i.test(condStr);
+    const trigStatus = getRangeStatus(trigParam, value => value >= 200 ? 'high' : 'normal');
+    const cholStatus = getRangeStatus(cholParam, value => value >= 220 ? 'high' : 'normal');
 
     if (
-        isHypertensionMentioned ||
-        (sysBP && sysBP >= 135) ||
-        (diaBP && diaBP >= 85) ||
-        (trigVal && trigVal >= 200) ||
-        (cholVal && cholVal >= 220)
+        hasOutOfRange(sysBPStatus) ||
+        hasOutOfRange(diaBPStatus) ||
+        hasOutOfRange(trigStatus) ||
+        hasOutOfRange(cholStatus)
     ) {
         const indicators: string[] = [];
-        if (sysBP && diaBP) indicators.push(`Resting BP: ${sysBP}/${diaBP} mmHg (Stage 1 Hypertension)`);
-        if (trigVal) indicators.push(`Triglycerides: ${trigVal} mg/dL (Elevated atherogenic risk)`);
-        if (cholVal) indicators.push(`Total Cholesterol: ${cholVal} mg/dL`);
+        if (sysBP !== null && diaBP !== null && (hasOutOfRange(sysBPStatus) || hasOutOfRange(diaBPStatus))) indicators.push(`Resting BP: ${sysBP}/${diaBP} mmHg (Reference: ${bpParam?.referenceRange || 'below 135/85'})`);
+        if (trigVal !== null && hasOutOfRange(trigStatus)) indicators.push(`Triglycerides: ${trigVal} mg/dL (Reference: ${trigParam?.referenceRange || '<200'})`);
+        if (cholVal !== null && hasOutOfRange(cholStatus)) indicators.push(`Total Cholesterol: ${cholVal} mg/dL (Reference: ${cholParam?.referenceRange || '<220'})`);
+
+        const elevatedByFallback = (!bpParam?.referenceRange && ((sysBP !== null && sysBP >= 140) || (diaBP !== null && diaBP >= 90))) ||
+            (!trigParam?.referenceRange && trigVal !== null && trigVal >= 250) ||
+            (!cholParam?.referenceRange && cholVal !== null && cholVal >= 240);
+        const trend1Year = buildTrend(
+            bpParam ? ['blood pressure', 'bp'] : trigParam ? ['triglyceride', 'triglycerides'] : ['cholesterol'],
+            bpParam ? 'Blood pressure' : trigParam ? 'Triglycerides' : 'Cholesterol'
+        );
 
         detectedRisks.push({
             id: 'cardio-hypertension',
             domain: 'Cardiovascular',
             disease: 'Early Stage Hypertensive Heart & Vascular Risk',
-            severity: (sysBP && sysBP >= 140) ? 'Elevated' : 'Moderate',
+            severity: elevatedByFallback ? 'Elevated' : 'Moderate',
             indicators,
-            trend1Year: 'BP trajectory increased from 128/82 to 142/90 mmHg over the last 12 months.',
+            ...(trend1Year ? { trend1Year } : {}),
             recommendedSpecialist: 'Cardiologist',
             actionPlan: 'Dietary sodium restriction (<2g/day), ambulatory 24h BP monitoring, and lipid optimization.'
         });
     }
 
     // ── 3. ENDOCRINE & THYROID DOMAIN ─────────────────────────────────────
-    const tshParam = getParam(/tsh|thyroid/i);
-    const ft4Param = getParam(/free t4|ft4/i);
+    const tshParam = getParam(['tsh', 'thyroid']);
+    const ft4Param = getParam(['free t4', 'ft4']);
 
     const tshVal = parseNum(tshParam?.value);
     const ft4Val = parseNum(ft4Param?.value);
+    const tshStatus = getRangeStatus(tshParam, value => value >= 4.5 ? 'high' : 'normal');
+    const ft4Status = getRangeStatus(ft4Param, value => value < 0.9 ? 'low' : 'normal');
 
-    const isThyroidMentioned = /thyroid|hypothyroid|hashimoto/i.test(condStr);
-
-    if (isThyroidMentioned || (tshVal && tshVal >= 4.5) || (ft4Val && ft4Val < 0.9)) {
+    if (hasOutOfRange(tshStatus) || hasOutOfRange(ft4Status)) {
         const indicators: string[] = [];
-        if (tshVal) indicators.push(`TSH: ${tshVal} uIU/mL (Normal: 0.45-4.5)`);
-        if (ft4Val) indicators.push(`Free T4: ${ft4Val} ng/dL (Normal: 0.8-1.8)`);
+        if (tshVal !== null && hasOutOfRange(tshStatus)) indicators.push(`TSH: ${tshVal} uIU/mL (Reference: ${tshParam?.referenceRange || '0.45-4.5'})`);
+        if (ft4Val !== null && hasOutOfRange(ft4Status)) indicators.push(`Free T4: ${ft4Val} ng/dL (Reference: ${ft4Param?.referenceRange || '0.8-1.8'})`);
+        const trend1Year = buildTrend(tshParam ? ['tsh', 'thyroid'] : ['free t4', 'ft4'], tshParam ? 'TSH' : 'Free T4');
 
         detectedRisks.push({
             id: 'endocrine-thyroid',
             domain: 'Endocrine & Thyroid',
             disease: 'Subclinical Hypothyroidism & Thyroid Metabolic Shift',
-            severity: (tshVal && tshVal >= 7.0) ? 'Elevated' : 'Moderate',
+            severity: (!tshParam?.referenceRange && tshVal !== null && tshVal >= 7.0) ? 'Elevated' : 'Moderate',
             indicators,
-            trend1Year: 'TSH elevated from 3.8 to 7.8 uIU/mL over 12 months with low-normal Free T4.',
+            ...(trend1Year ? { trend1Year } : {}),
             recommendedSpecialist: 'Endocrinologist',
             actionPlan: 'Evaluate Anti-TPO antibodies and consider low-dose Levothyroxine titration if symptomatic.'
         });
     }
 
     // ── 4. HEPATIC & METABOLIC STEATOSIS (NAFLD/LIVER) DOMAIN ──────────────
-    const altParam = getParam(/alt|sgpt/i);
-    const astParam = getParam(/ast|sgot/i);
+    const altParam = getParam(['alt', 'sgpt']);
+    const astParam = getParam(['ast', 'sgot']);
 
     const altVal = parseNum(altParam?.value);
     const astVal = parseNum(astParam?.value);
+    const altStatus = getRangeStatus(altParam, value => value >= 40 ? 'high' : 'normal');
+    const astStatus = getRangeStatus(astParam, value => value >= 38 ? 'high' : 'normal');
 
-    const isLiverMentioned = /hepatic|steatosis|nafld|liver|fatty liver|enzyme/i.test(condStr);
-
-    if (isLiverMentioned || (altVal && altVal >= 40) || (astVal && astVal >= 38)) {
+    if (hasOutOfRange(altStatus) || hasOutOfRange(astStatus)) {
         const indicators: string[] = [];
-        if (altVal) indicators.push(`ALT (SGPT): ${altVal} U/L (Elevated transaminase)`);
-        if (astVal) indicators.push(`AST (SGOT): ${astVal} U/L`);
+        if (altVal !== null && hasOutOfRange(altStatus)) indicators.push(`ALT (SGPT): ${altVal} U/L (Reference: ${altParam?.referenceRange || '<40'})`);
+        if (astVal !== null && hasOutOfRange(astStatus)) indicators.push(`AST (SGOT): ${astVal} U/L (Reference: ${astParam?.referenceRange || '<38'})`);
+        const elevatedByFallback = (!altParam?.referenceRange && altVal !== null && altVal >= 60) ||
+            (!astParam?.referenceRange && astVal !== null && astVal >= 60);
+        const trend1Year = buildTrend(altParam ? ['alt', 'sgpt'] : ['ast', 'sgot'], altParam ? 'ALT' : 'AST');
 
         detectedRisks.push({
             id: 'hepatic-steatosis',
             domain: 'Hepatic & Metabolic',
             disease: 'Early Stage Metabolic Hepatic Steatosis (NAFLD)',
-            severity: (altVal && altVal >= 60) ? 'Elevated' : 'Moderate',
+            severity: elevatedByFallback ? 'Elevated' : 'Moderate',
             indicators,
-            trend1Year: 'Transaminases (ALT/AST) increased progressively alongside elevated lipid markers.',
+            ...(trend1Year ? { trend1Year } : {}),
             recommendedSpecialist: 'Hepatologist / Gastroenterologist',
             actionPlan: 'Abdominal ultrasound screening, metabolic lifestyle modifications, and alcohol/hepatotoxin avoidance.'
         });
     }
 
     // ── 5. ONCOLOGY & BIOMARKER SURVEILLANCE DOMAIN ────────────────────────
-    const isCancerMentioned = /carcinoma|metast|tumour|tumor|cups|cancer|signet|adrenal|ascites|oncology/i.test(condStr);
-    const ca125Param = getParam(/ca 125|ca125/i);
-    const ceaParam = getParam(/cea/i);
-    const psaParam = getParam(/psa/i);
+    const ca125Param = getParam(['ca 125', 'ca125']);
+    const ceaParam = getParam(['cea']);
+    const psaParam = getParam(['psa']);
 
     const ca125Val = parseNum(ca125Param?.value);
     const ceaVal = parseNum(ceaParam?.value);
     const psaVal = parseNum(psaParam?.value);
+    const ca125Status = getRangeStatus(ca125Param, value => value > 35 ? 'high' : 'normal');
+    const ceaStatus = getRangeStatus(ceaParam, value => value > 5 ? 'high' : 'normal');
+    const psaStatus = getRangeStatus(psaParam, value => value > 4 ? 'high' : 'normal');
 
-    if (isCancerMentioned || (ca125Val && ca125Val > 35) || (ceaVal && ceaVal > 5) || (psaVal && psaVal > 4)) {
+    if (hasOutOfRange(ca125Status) || hasOutOfRange(ceaStatus) || hasOutOfRange(psaStatus)) {
         const indicators: string[] = [];
-        if (isCancerMentioned) indicators.push(`Clinical Diagnosis: ${patientData.chronicConditions}`);
-        if (ca125Val) indicators.push(`CA 125 Biomarker: ${ca125Val} U/mL (Elevated)`);
-        if (ceaVal) indicators.push(`CEA Biomarker: ${ceaVal} ng/mL (Elevated)`);
-        if (psaVal) indicators.push(`PSA Biomarker: ${psaVal} ng/mL (Elevated)`);
+        if (ca125Val !== null && hasOutOfRange(ca125Status)) indicators.push(`CA 125 Biomarker: ${ca125Val} U/mL (Reference: ${ca125Param?.referenceRange || '<35'})`);
+        if (ceaVal !== null && hasOutOfRange(ceaStatus)) indicators.push(`CEA Biomarker: ${ceaVal} ng/mL (Reference: ${ceaParam?.referenceRange || '<5'})`);
+        if (psaVal !== null && hasOutOfRange(psaStatus)) indicators.push(`PSA Biomarker: ${psaVal} ng/mL (Reference: ${psaParam?.referenceRange || '<4'})`);
+        const trend1Year = buildTrend(
+            ca125Param ? ['ca 125', 'ca125'] : ceaParam ? ['cea'] : ['psa'],
+            ca125Param ? 'CA 125' : ceaParam ? 'CEA' : 'PSA'
+        );
 
         detectedRisks.push({
             id: 'oncology-biomarker',
@@ -197,25 +295,22 @@ export function analyzePatientEarlyDetection(patientData: {
             disease: 'Advanced Biomarker & Tissue Malignancy Surveillance',
             severity: 'Critical',
             indicators,
-            trend1Year: 'PET-CT and Biomarker elevation indicate high metabolic tumor activity.',
+            ...(trend1Year ? { trend1Year } : {}),
             recommendedSpecialist: 'Medical Oncologist',
             actionPlan: 'Immediate multidisciplinary tumor board (MDT) review and staging evaluation.'
         });
     }
 
-    // Determine Overall Risk Level & Score
+    // Each flagged domain contributes by severity; the total is clamped to the 0-100 score range.
+    const riskScore = Math.min(100, Math.max(0, detectedRisks.reduce((total, risk) => total + ({ Critical: 40, Elevated: 25, Moderate: 12, Mild: 5 }[risk.severity]), 0)));
     let overallRiskLevel: EarlyDetectionResult['overallRiskLevel'] = 'Normal Baseline';
-    let riskScore = 15;
 
     if (detectedRisks.some(r => r.severity === 'Critical')) {
         overallRiskLevel = 'Critical Alert';
-        riskScore = 92;
     } else if (detectedRisks.some(r => r.severity === 'Elevated')) {
         overallRiskLevel = 'Elevated Risk';
-        riskScore = 74;
     } else if (detectedRisks.length > 0) {
         overallRiskLevel = 'Moderate Watch';
-        riskScore = 48;
     }
 
     const notificationMessage = detectedRisks.length > 0
@@ -223,8 +318,8 @@ export function analyzePatientEarlyDetection(patientData: {
         : 'Niraiva AI Surveillance: All health parameters are within normal baseline ranges.';
 
     const summaryText = detectedRisks.length > 0
-        ? `Longitudinal AI screening detected early risk indicators in ${detectedRisks.map(r => r.domain).join(' & ')}. Recommended specialist follow-up advised.`
-        : 'Longitudinal health parameters show stable physiological baselines.';
+        ? `AI screening detected early risk indicators in ${detectedRisks.map(r => r.domain).join(' & ')}. Recommended specialist follow-up advised.`
+        : 'Health parameters show stable physiological baselines.';
 
     const disclaimer = '⚠️ MEDICAL DISCLAIMER: Niraiva AI Early Detection is an automated screening tool intended for early risk identification and preventive care. It does NOT provide a definitive diagnosis or replace clinical judgment. Please consult your physician or specialist for proper diagnosis and medical management.';
 
