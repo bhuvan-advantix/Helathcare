@@ -63,6 +63,7 @@ function LoginContent() {
             const result = await signIn('credentials', {
                 email,
                 password,
+                role: selectedRole ?? undefined,
                 redirect: false,
             });
 

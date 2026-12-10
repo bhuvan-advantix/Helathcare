@@ -30,7 +30,8 @@ export const authOptions: NextAuthOptions = {
             name: "credentials",
             credentials: {
                 email: { label: "Email", type: "email" },
-                password: { label: "Password", type: "password" }
+                password: { label: "Password", type: "password" },
+                role: { label: "Role", type: "text" }
             },
             async authorize(credentials) {
                 if (!credentials?.email || !credentials?.password) {
@@ -68,6 +69,11 @@ export const authOptions: NextAuthOptions = {
                 // Check if user is banned
                 if (user.isBanned) {
                     throw new Error("Your account has been suspended. Please contact support.");
+                }
+
+                // Enforce selected login role when provided
+                if (credentials.role && user.role !== credentials.role) {
+                    throw new Error(`This account is registered as a ${user.role}. Please sign in using the ${user.role} option.`);
                 }
 
                 return {
