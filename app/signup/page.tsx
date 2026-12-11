@@ -93,8 +93,15 @@ export default function SignupPage() {
 
             <div className="sm:mx-auto sm:w-full sm:max-w-md relative z-10 text-center mb-6">
                 <Link href="/" className="inline-flex items-center gap-2 group mb-6 transition-transform hover:scale-105">
-                    <div className="w-10 h-10 bg-gradient-to-br from-primary to-teal-500 rounded-xl flex items-center justify-center shadow-lg shadow-primary/30">
-                        <span className="text-white font-bold text-xl">N</span>
+                    <div className="relative w-10 h-10 rounded-xl overflow-hidden shadow-lg shadow-primary/30 shrink-0">
+                        <Image
+                            src="/Nrivaa Logo.jpeg"
+                            alt="Niraiva Logo"
+                            fill
+                            className="object-cover"
+                            sizes="40px"
+                            quality={100}
+                        />
                     </div>
                     <span className="font-bold text-2xl text-slate-800 tracking-tight">Niraiva Health</span>
                 </Link>

@@ -11,6 +11,12 @@ import DoctorNavbar from '@/components/doctor/DoctorNavbar';
 
 export default function Terms() {
     const { data: session, status } = useSession();
+    const homeHref =
+        session?.user?.role === 'doctor'
+            ? '/doctor/dashboard'
+            : session?.user?.role === 'patient'
+              ? '/dashboard'
+              : '/';
     const [activeSection, setActiveSection] = useState('introduction');
 
     const sections = [
@@ -84,9 +90,16 @@ export default function Terms() {
             ) : (
                 <nav className={`fixed top-0 w-full z-50 bg-white/80 backdrop-blur-md border-b border-slate-200 transition-transform duration-300 ${isVisible ? 'translate-y-0' : '-translate-y-full'}`}>
                     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between">
-                        <Link href="/" className="flex items-center gap-2 group cursor-pointer">
-                            <div className="w-9 h-9 bg-teal-500/10 rounded-xl flex items-center justify-center group-hover:bg-teal-500 transition-colors duration-300">
-                                <span className="text-teal-600 font-bold text-xl group-hover:text-white transition-colors">N</span>
+                        <Link href={homeHref} className="flex items-center gap-2 group cursor-pointer">
+                            <div className="relative w-9 h-9 rounded-xl overflow-hidden shadow-sm shrink-0">
+                                <Image
+                                    src="/Nrivaa Logo.jpeg"
+                                    alt="Niraiva Logo"
+                                    fill
+                                    className="object-cover"
+                                    sizes="36px"
+                                    quality={100}
+                                />
                             </div>
                             <span className="font-bold text-xl tracking-tight text-slate-800">
                                 Niraiva<span className="text-teal-600">Health</span>
@@ -94,7 +107,7 @@ export default function Terms() {
                         </Link>
 
                         <div className="flex items-center gap-6">
-                            <Link href="/" className="text-sm font-medium text-slate-500 hover:text-teal-600 transition-colors hidden md:block">
+                            <Link href={homeHref} className="text-sm font-medium text-slate-500 hover:text-teal-600 transition-colors hidden md:block">
                                 Back to Home
                             </Link>
                             <Link
@@ -354,9 +367,16 @@ export default function Terms() {
 
                         {/* Left: Logo */}
                         <div className="flex-shrink-0">
-                            <Link href="/" className="flex items-center gap-2 group cursor-pointer">
-                                <div className="w-8 h-8 bg-teal-500/10 rounded-lg flex items-center justify-center group-hover:bg-teal-500 transition-colors duration-300">
-                                    <span className="text-teal-600 font-bold text-lg group-hover:text-white transition-colors">N</span>
+                            <Link href={homeHref} className="flex items-center gap-2 group cursor-pointer">
+                                <div className="relative w-8 h-8 rounded-lg overflow-hidden shadow-sm shrink-0">
+                                    <Image
+                                        src="/Nrivaa Logo.jpeg"
+                                        alt="Niraiva Logo"
+                                        fill
+                                        className="object-cover"
+                                        sizes="32px"
+                                        quality={100}
+                                    />
                                 </div>
                                 <span className="font-bold text-xl tracking-tight text-slate-800">
                                     Niraiva<span className="text-teal-600">Health</span>

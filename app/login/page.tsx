@@ -5,6 +5,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { signIn, useSession } from "next-auth/react";
+import { SESSION_ACTIVE_KEY } from "@/components/SessionTimeoutGuard";
 
 function LoginContent() {
     const router = useRouter();
@@ -37,12 +38,27 @@ function LoginContent() {
     };
 
     const handleRoleSelect = (role: string) => {
+        setEmail('');
+        setPassword('');
+        setEmailError('');
+        setLoginError('');
         router.push(`/login?role=${role}`);
     };
 
     const clearRole = () => {
+        setEmail('');
+        setPassword('');
+        setEmailError('');
+        setLoginError('');
         router.push('/login');
     };
+
+    useEffect(() => {
+        const err = searchParams.get('error');
+        if (err === 'RoleMismatch') {
+            setLoginError(`No account found in ${selectedRole || 'selected'} role with this Google account.`);
+        }
+    }, [searchParams, selectedRole]);
 
     const handleLogin = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -74,6 +90,7 @@ function LoginContent() {
                     : result.error;
                 setLoginError(msg);
             } else if (result?.ok) {
+                try { sessionStorage.setItem(SESSION_ACTIVE_KEY, '1'); } catch {}
                 // Use one database-driven entry route. Middleware resolves the
                 // current account role and sends the user to the correct area.
                 window.location.href = '/dashboard';
@@ -130,8 +147,15 @@ function LoginContent() {
 
             <div className="sm:mx-auto sm:w-full sm:max-w-md relative z-10 text-center mb-6">
                 <Link href="/" className="inline-flex items-center gap-2 group mb-6 transition-transform hover:scale-105">
-                    <div className="w-10 h-10 bg-gradient-to-br from-primary to-teal-500 rounded-xl flex items-center justify-center shadow-lg shadow-primary/30">
-                        <span className="text-white font-bold text-xl">N</span>
+                    <div className="relative w-10 h-10 rounded-xl overflow-hidden shadow-lg shadow-primary/30 shrink-0">
+                        <Image
+                            src="/Nrivaa Logo.jpeg"
+                            alt="Niraiva Logo"
+                            fill
+                            className="object-cover"
+                            sizes="40px"
+                            quality={100}
+                        />
                     </div>
                     <span className="font-bold text-2xl text-slate-800 tracking-tight">Niraiva Health</span>
                 </Link>
@@ -218,7 +242,12 @@ function LoginContent() {
                                 {/* Google Login Button */}
                                 <button
                                     type="button"
-                                    onClick={() => signIn("google", { callbackUrl: "/dashboard" })}
+                                    onClick={() => {
+                                        if (selectedRole) {
+                                            document.cookie = `niraiva_login_role=${selectedRole}; path=/; max-age=300; SameSite=Lax`;
+                                        }
+                                        signIn("google", { callbackUrl: "/dashboard" });
+                                    }}
                                     className="w-full flex items-center justify-center gap-3 bg-white border border-slate-200 text-slate-700 font-semibold py-3 px-4 rounded-xl hover:bg-primary hover:text-white hover:border-primary hover:shadow-md transition-all duration-300 group relative overflow-hidden"
                                 >
                                     <svg className="w-5 h-5" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">

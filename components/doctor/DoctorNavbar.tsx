@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { signOut } from "next-auth/react";
+import SessionTimeoutGuard from "@/components/SessionTimeoutGuard";
 import {
     LayoutDashboard,
     User,
@@ -241,6 +242,11 @@ export default function DoctorNavbar({ user }: DoctorNavbarProps) {
                 )}
 
             </nav>
+
+            <SessionTimeoutGuard
+                storageKey="niraiva_doctor_last_activity"
+                onLogout={handleSignOut}
+            />
 
             {/* Sign Out Confirmation Modal */}
             <AnimatePresence>

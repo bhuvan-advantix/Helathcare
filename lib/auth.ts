@@ -6,6 +6,7 @@ import { db } from "../db";
 import { accounts, sessions, users, verificationTokens } from "../db/schema";
 import { eq } from "drizzle-orm";
 import bcrypt from "bcryptjs";
+import { cookies } from "next/headers";
 
 export const authOptions: NextAuthOptions = {
     adapter: DrizzleAdapter(db, {
@@ -73,7 +74,7 @@ export const authOptions: NextAuthOptions = {
 
                 // Enforce selected login role when provided
                 if (credentials.role && user.role !== credentials.role) {
-                    throw new Error(`This account is registered as a ${user.role}. Please sign in using the ${user.role} option.`);
+                    throw new Error(`No account found in ${credentials.role} role with this email.`);
                 }
 
                 return {
@@ -97,6 +98,25 @@ export const authOptions: NextAuthOptions = {
     },
     secret: process.env.NEXTAUTH_SECRET,
     callbacks: {
+        async signIn({ user, account }) {
+            if (account?.provider === "google" && user?.email) {
+                const cookieStore = await cookies();
+                const selectedRole = cookieStore.get("niraiva_login_role")?.value;
+                if (selectedRole === "patient" || selectedRole === "doctor") {
+                    const normalizedEmail = user.email.trim().toLowerCase();
+                    const [dbUser] = await db
+                        .select({ role: users.role })
+                        .from(users)
+                        .where(eq(users.email, normalizedEmail))
+                        .limit(1);
+
+                    if (dbUser && dbUser.role !== "pending" && dbUser.role !== selectedRole) {
+                        return `/login?role=${selectedRole}&error=RoleMismatch`;
+                    }
+                }
+            }
+            return true;
+        },
         async jwt({ token, user, trigger, session, account }) {
             if (user) {
                 token.id = user.id;

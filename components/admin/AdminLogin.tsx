@@ -1,9 +1,11 @@
 'use client';
 
 import { useState, useTransition } from 'react';
+import Image from 'next/image';
 import { adminLogin } from '@/app/actions/admin';
+import { SESSION_ACTIVE_KEY } from '@/components/SessionTimeoutGuard';
 import { useRouter } from 'next/navigation';
-import { ShieldCheck, Eye, EyeOff, Lock, Mail, Stethoscope } from 'lucide-react';
+import { Eye, EyeOff, Lock, Mail } from 'lucide-react';
 
 export default function AdminLogin() {
     const [email, setEmail] = useState('');
@@ -18,7 +20,10 @@ export default function AdminLogin() {
         setError('');
         startTransition(async () => {
             const result = await adminLogin(email, password);
-            if (result.success) router.push('/admin/dashboard');
+            if (result.success) {
+                try { sessionStorage.setItem(SESSION_ACTIVE_KEY, '1'); } catch {}
+                router.push('/admin/dashboard');
+            }
             else setError(result.error || 'Login failed.');
         });
     };
@@ -34,8 +39,15 @@ export default function AdminLogin() {
                 {/* Logo */}
                 <div className="relative">
                     <div className="flex items-center gap-3">
-                        <div className="w-12 h-12 bg-white rounded-2xl flex items-center justify-center shadow-lg">
-                            <Stethoscope className="w-7 h-7 text-teal-600" />
+                        <div className="relative w-12 h-12 rounded-2xl overflow-hidden shadow-lg shrink-0">
+                            <Image
+                                src="/Nrivaa Logo.jpeg"
+                                alt="Niraiva Logo"
+                                fill
+                                className="object-cover"
+                                sizes="48px"
+                                quality={100}
+                            />
                         </div>
                         <div>
                             <h1 className="text-2xl font-black text-white">NiraivaHealth</h1>
@@ -83,19 +95,21 @@ export default function AdminLogin() {
             <div className="flex-1 flex flex-col justify-center items-center p-8 lg:p-16">
                 {/* Mobile Logo */}
                 <div className="lg:hidden mb-8 text-center">
-                    <div className="w-14 h-14 bg-teal-600 rounded-2xl flex items-center justify-center mx-auto mb-3 shadow-lg">
-                        <Stethoscope className="w-8 h-8 text-white" />
+                    <div className="relative w-14 h-14 rounded-2xl overflow-hidden mx-auto mb-3 shadow-lg">
+                        <Image
+                            src="/Nrivaa Logo.jpeg"
+                            alt="Niraiva Logo"
+                            fill
+                            className="object-cover"
+                            sizes="56px"
+                            quality={100}
+                        />
                     </div>
                     <h1 className="text-xl font-black text-slate-900">NiraivaHealth</h1>
                     <p className="text-teal-600 text-xs font-bold uppercase tracking-widest">Admin Portal</p>
                 </div>
 
                 <div className="w-full max-w-md">
-                    {/* Shield icon */}
-                    <div className="w-16 h-16 bg-teal-50 rounded-2xl flex items-center justify-center mb-6 border-2 border-teal-100">
-                        <ShieldCheck className="w-9 h-9 text-teal-600" />
-                    </div>
-
                     <h2 className="text-3xl font-black text-slate-900 mb-2">Secure Admin Access</h2>
                     <p className="text-slate-500 font-medium mb-8">Authorised personnel only. Your session is encrypted.</p>
 
@@ -109,7 +123,7 @@ export default function AdminLogin() {
                                     type="email"
                                     value={email}
                                     onChange={e => setEmail(e.target.value)}
-                                    placeholder="admin@niraiva.com"
+                                    placeholder="you@hospital.com"
                                     className="w-full border-2 border-slate-200 rounded-xl px-4 py-3.5 pl-11 text-sm font-bold text-slate-800 focus:outline-none focus:border-teal-500 transition-colors bg-slate-50 focus:bg-white placeholder-slate-300"
                                     required
                                 />
@@ -154,7 +168,7 @@ export default function AdminLogin() {
 
                     <div className="mt-8 pt-6 border-t border-slate-100">
                         <p className="text-slate-400 text-xs text-center font-medium">
-                            🔒 This portal is for authorised NiraivaHealth administrators only.<br />
+                            This portal is for authorised NiraivaHealth administrators only.<br />
                             Unauthorised access attempts are logged.
                         </p>
                     </div>

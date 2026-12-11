@@ -1,9 +1,11 @@
 'use client';
 
 import { useState } from 'react';
+import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { staffLogin } from '@/app/actions/staff';
-import { Eye, EyeOff, Stethoscope, Lock, Mail } from 'lucide-react';
+import { SESSION_ACTIVE_KEY } from '@/components/SessionTimeoutGuard';
+import { Eye, EyeOff, Lock, Mail } from 'lucide-react';
 
 export default function StaffLogin() {
     const router = useRouter();
@@ -20,6 +22,7 @@ export default function StaffLogin() {
         const result = await staffLogin(form.email, form.password);
         setLoading(false);
         if (result.success) {
+            try { sessionStorage.setItem(SESSION_ACTIVE_KEY, '1'); } catch {}
             router.push('/staff/dashboard');
         } else {
             setError(result.error ?? 'Login failed. Please try again.');
@@ -32,8 +35,15 @@ export default function StaffLogin() {
 
                 {/* Logo / Header */}
                 <div className="text-center mb-8">
-                    <div className="w-16 h-16 bg-teal-600 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-lg shadow-teal-200">
-                        <Stethoscope className="w-8 h-8 text-white" />
+                    <div className="relative w-16 h-16 rounded-2xl overflow-hidden mx-auto mb-4 shadow-lg shadow-teal-200">
+                        <Image
+                            src="/Nrivaa Logo.jpeg"
+                            alt="Niraiva Logo"
+                            fill
+                            className="object-cover"
+                            sizes="64px"
+                            quality={100}
+                        />
                     </div>
                     <h1 className="text-2xl font-black text-slate-900 tracking-tight">Staff Portal</h1>
                     <p className="text-slate-500 text-sm font-medium mt-1">NiraivaHealth — Front Desk & Nurse Access</p>

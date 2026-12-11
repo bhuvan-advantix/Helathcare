@@ -1,5 +1,8 @@
 'use client';
 
+import Image from 'next/image';
+import SessionTimeoutGuard from '@/components/SessionTimeoutGuard';
+
 import { useState, useTransition, useEffect } from 'react';
 import { FlaskConical, Search, User, Droplet, MapPin, Upload, CheckCircle, LogOut, AlertCircle, X, FileText, Phone, Syringe, BadgeCheck, CheckCheck, RefreshCw } from 'lucide-react';
 import { searchPatientForLab, labLogout, labUploadReport } from '@/app/actions/lab';
@@ -161,6 +164,7 @@ export default function LabDashboard({ session }: { session: LabSession }) {
         });
     };
 
+    const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
     const handleLogout = () => startTransition(async () => { await labLogout(); router.push('/lab'); });
 
     const handleUpload = async () => {
@@ -196,21 +200,50 @@ export default function LabDashboard({ session }: { session: LabSession }) {
             <header className="bg-white border-b-2 border-slate-100 sticky top-0 z-30 shadow-sm">
                 <div className="max-w-2xl mx-auto px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between">
                     <div className="flex items-center gap-2.5">
-                        <div className="w-9 h-9 sm:w-10 sm:h-10 bg-teal-600 rounded-xl flex items-center justify-center shadow-sm flex-shrink-0">
-                            <FlaskConical className="w-4 h-4 sm:w-5 sm:h-5 text-white" />
+                        <div className="relative w-9 h-9 sm:w-10 sm:h-10 rounded-xl overflow-hidden shadow-sm flex-shrink-0">
+                            <Image
+                                src="/Nrivaa Logo.jpeg"
+                                alt="Niraiva Logo"
+                                fill
+                                className="object-cover"
+                                sizes="(max-width: 640px) 36px, 40px"
+                                quality={100}
+                            />
                         </div>
                         <div className="min-w-0">
                             <h1 className="text-sm sm:text-base font-black text-slate-900 leading-none truncate">NiraivaHealth</h1>
                             <p className="text-[9px] sm:text-[10px] font-black text-teal-600 uppercase tracking-widest truncate max-w-[120px] sm:max-w-none">{session.labName}</p>
                         </div>
                     </div>
-                    <button onClick={handleLogout} disabled={isPending}
+                    <button onClick={() => setShowLogoutConfirm(true)} disabled={isPending}
                         className="flex items-center gap-1.5 px-2.5 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-bold text-red-600 bg-red-50 hover:bg-red-100 border-2 border-red-200 rounded-xl transition-colors disabled:opacity-60">
                         <LogOut className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                         <span className="hidden xs:inline sm:inline">Logout</span>
                     </button>
                 </div>
             </header>
+
+            <SessionTimeoutGuard
+                storageKey="niraiva_lab_last_activity"
+                onLogout={async () => { await labLogout(); router.push('/lab'); }}
+            />
+
+            {showLogoutConfirm && (
+                <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+                    <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-sm w-full p-6 text-center">
+                        <h3 className="text-lg font-black text-slate-900 mb-1">Confirm Logout</h3>
+                        <p className="text-sm text-slate-500 mb-5">Are you sure you want to log out of the Lab Portal?</p>
+                        <div className="flex gap-3">
+                            <button type="button" onClick={() => setShowLogoutConfirm(false)} className="flex-1 py-2.5 px-4 rounded-xl border border-slate-200 text-slate-600 font-bold text-sm hover:bg-slate-50">
+                                Cancel
+                            </button>
+                            <button type="button" onClick={handleLogout} className="flex-1 py-2.5 px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-sm">
+                                Log Out
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             <main className="max-w-2xl mx-auto px-4 sm:px-6 py-5 sm:py-8 space-y-4 sm:space-y-6">
 

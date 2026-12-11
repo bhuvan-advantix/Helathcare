@@ -1,5 +1,8 @@
 'use client';
 
+import Image from 'next/image';
+import SessionTimeoutGuard from '@/components/SessionTimeoutGuard';
+
 import { useState, useTransition, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -1128,6 +1131,7 @@ export default function StaffDashboard({ staff }: { staff: StaffData }) {
         });
     };
 
+    const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
     const handleLogout = () => startTransition(async () => {
         await staffLogout();
         router.push('/staff');
@@ -1152,7 +1156,16 @@ export default function StaffDashboard({ staff }: { staff: StaffData }) {
             <header className="bg-white border-b-2 border-slate-100 sticky top-0 z-30">
                 <div className="max-w-3xl mx-auto px-4 h-16 flex items-center justify-between">
                     <div className="flex items-center gap-3">
-                        <div className="w-9 h-9 bg-teal-600 rounded-xl flex items-center justify-center shadow-sm"><Stethoscope className="w-5 h-5 text-white" /></div>
+                        <div className="relative w-9 h-9 rounded-xl overflow-hidden shadow-sm shrink-0">
+                            <Image
+                                src="/Nrivaa Logo.jpeg"
+                                alt="Niraiva Logo"
+                                fill
+                                className="object-cover"
+                                sizes="36px"
+                                quality={100}
+                            />
+                        </div>
                         <div>
                             <p className="text-sm font-black text-slate-900 leading-none">{staff.staffName}</p>
                             <p className="text-[10px] font-bold text-teal-600 uppercase tracking-widest">{staff.hospitalName ?? 'Staff Portal'}</p>
@@ -1160,12 +1173,34 @@ export default function StaffDashboard({ staff }: { staff: StaffData }) {
                     </div>
                     <div className="flex items-center gap-2">
                         <button onClick={() => router.refresh()} className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-xl" title="Refresh"><RefreshCw className="w-4 h-4" /></button>
-                        <button id="staff-logout-btn" onClick={handleLogout} className="flex items-center gap-1.5 px-3 py-2 text-sm font-bold text-red-600 bg-red-50 hover:bg-red-100 border-2 border-red-200 rounded-xl">
+                        <button id="staff-logout-btn" onClick={() => setShowLogoutConfirm(true)} className="flex items-center gap-1.5 px-3 py-2 text-sm font-bold text-red-600 bg-red-50 hover:bg-red-100 border-2 border-red-200 rounded-xl">
                             <LogOut className="w-4 h-4" /><span className="hidden sm:inline">Logout</span>
                         </button>
                     </div>
                 </div>
             </header>
+
+            <SessionTimeoutGuard
+                storageKey="niraiva_staff_last_activity"
+                onLogout={async () => { await staffLogout(); router.push('/staff'); }}
+            />
+
+            {showLogoutConfirm && (
+                <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+                    <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-sm w-full p-6 text-center">
+                        <h3 className="text-lg font-black text-slate-900 mb-1">Confirm Logout</h3>
+                        <p className="text-sm text-slate-500 mb-5">Are you sure you want to log out of the Staff Portal?</p>
+                        <div className="flex gap-3">
+                            <button type="button" onClick={() => setShowLogoutConfirm(false)} className="flex-1 py-2.5 px-4 rounded-xl border border-slate-200 text-slate-600 font-bold text-sm hover:bg-slate-50">
+                                Cancel
+                            </button>
+                            <button type="button" onClick={handleLogout} className="flex-1 py-2.5 px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-sm">
+                                Log Out
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             {/* Tabs */}
             <div className="bg-white border-b-2 border-slate-100 sticky top-16 z-20">
