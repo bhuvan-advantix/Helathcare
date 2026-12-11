@@ -1649,10 +1649,11 @@ export default function DoctorPatientProfileView({
                                             </div>
 
                                             {/* Clinical Pathway Summary Cards (1/3) */}
-                                            <div className="lg:col-span-4 space-y-4 lg:h-[780px] lg:grid lg:grid-rows-2 lg:gap-4 lg:space-y-0">
-                                                {/* Treatment Plan */}
-                                                {activeDiagnostic.treatmentPlan && (
-                                                    <div className="bg-white h-[380px] lg:h-full rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
+                                            <div className="lg:col-span-4 relative min-h-0">
+                                                <div className="lg:absolute lg:inset-0 flex flex-col gap-4">
+                                                    {/* Treatment Plan */}
+                                                    {activeDiagnostic.treatmentPlan && (
+                                                    <div className="bg-white max-h-[320px] lg:max-h-none flex-1 min-h-0 rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
                                                         <div className="p-5 pb-3 flex items-center justify-between gap-3 shrink-0">
                                                             <h4 className="text-xs font-black text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
                                                                 <Pill className="w-4 h-4 text-teal-600" />
@@ -1673,11 +1674,11 @@ export default function DoctorPatientProfileView({
                                                             </p>
                                                         </div>
                                                     </div>
-                                                )}
+                                                    )}
 
-                                                {/* Clinical Notes */}
-                                                {activeDiagnostic.clinicalNotes && (
-                                                    <div className="bg-white h-[380px] lg:h-full rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
+                                                    {/* Clinical Notes */}
+                                                    {activeDiagnostic.clinicalNotes && (
+                                                    <div className="bg-white max-h-[320px] lg:max-h-none flex-1 min-h-0 rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
                                                         <div className="p-5 pb-3 flex items-center justify-between gap-3 shrink-0">
                                                             <h4 className="text-xs font-black text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
                                                                 <FileText className="w-4 h-4 text-rose-500" />
@@ -1698,7 +1699,8 @@ export default function DoctorPatientProfileView({
                                                             </p>
                                                         </div>
                                                     </div>
-                                                )}
+                                                    )}
+                                                </div>
                                             </div>
                                         </div>
                                     )}
