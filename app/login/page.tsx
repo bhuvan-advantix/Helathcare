@@ -56,7 +56,7 @@ function LoginContent() {
     useEffect(() => {
         const err = searchParams.get('error');
         if (err === 'RoleMismatch') {
-            setLoginError(`No account found in ${selectedRole || 'selected'} role with this Google account.`);
+            setLoginError("No account found for the selected role. Please check your credentials, switch roles, or sign up.");
         }
     }, [searchParams, selectedRole]);
 

@@ -53,7 +53,7 @@ export const authOptions: NextAuthOptions = {
                 const user = matches.find(u => u.password && u.password.length === 60) ?? matches[0];
 
                 if (!user) {
-                    throw new Error("No account found with this email. Please sign up first.");
+                    throw new Error("No account found for the selected role. Please check your credentials, switch roles, or sign up.");
                 }
 
                 if (!user.password) {
@@ -74,7 +74,7 @@ export const authOptions: NextAuthOptions = {
 
                 // Enforce selected login role when provided
                 if (credentials.role && user.role !== credentials.role) {
-                    throw new Error(`No account found in ${credentials.role} role with this email.`);
+                    throw new Error("No account found for the selected role. Please check your credentials, switch roles, or sign up.");
                 }
 
                 return {
