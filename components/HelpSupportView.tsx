@@ -74,7 +74,12 @@ export default function HelpSupportView() {
         "Timeline",
         "Diagnostic",
         "Profile & Settings",
-        "Lab Reports"
+        "Lab Reports",
+        "Account & Login",
+        "Appointment",
+        "Cancellation",
+        "Consultation Issue",
+        "Others"
     ];
 
     const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -357,7 +362,7 @@ export default function HelpSupportView() {
                                                     animate={{ opacity: 1, y: 0 }}
                                                     exit={{ opacity: 0, y: -10 }}
                                                     transition={{ duration: 0.2 }}
-                                                    className="absolute z-50 w-full mt-2 bg-white border-2 border-slate-200 rounded-xl md:rounded-2xl shadow-xl overflow-hidden"
+                                                    className="absolute z-50 w-full mt-2 bg-white border-2 border-slate-200 rounded-xl md:rounded-2xl shadow-xl max-h-60 overflow-y-auto overscroll-contain"
                                                 >
                                                     {pageOptions.map((page) => (
                                                         <button

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/db";
-import { users, patients, doctors, doctorPatientRelations } from "@/db/schema";
-import { ilike, and, eq, like, or } from "drizzle-orm";
+import { users, patients } from "@/db/schema";
+import { and, eq, like, or } from "drizzle-orm";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 
@@ -13,23 +13,16 @@ export async function GET(req: NextRequest) {
     }
 
     const { searchParams } = new URL(req.url);
-    const query = searchParams.get('q');
+    const query = searchParams.get('q')?.trim() ?? '';
 
-    if (!query || query.length < 3) {
+    if (query.length < 3) {
         return NextResponse.json({ patients: [] });
     }
 
     try {
-        const [doctor] = await db.select({ id: doctors.id })
-            .from(doctors)
-            .where(eq(doctors.userId, session.user.id))
-            .limit(1);
+        const searchPattern = `%${query}%`;
 
-        if (!doctor) {
-            return NextResponse.json({ error: "Doctor profile not found" }, { status: 403 });
-        }
-
-        // Search only the current doctor's explicitly linked patients.
+        // Universal doctor search: search all registered patient profiles.
         const rawPatients = await db.select({
             id: patients.id, // We want the PATIENT ID for actions/links
             userId: users.id,
@@ -41,18 +34,20 @@ export async function GET(req: NextRequest) {
             age: patients.age,
             gender: patients.gender,
             dateOfBirth: patients.dateOfBirth,
+            phoneNumber: patients.phoneNumber,
+            chronicConditions: patients.chronicConditions,
         })
-            .from(doctorPatientRelations)
-            .innerJoin(patients, eq(patients.id, doctorPatientRelations.patientId))
+            .from(patients)
             .innerJoin(users, eq(users.id, patients.userId))
             .where(
                 and(
-                    eq(doctorPatientRelations.doctorId, doctor.id),
                     eq(users.role, 'patient'),
                     or(
-                        ilike(users.customId, `%${query}%`),  // matches anywhere in ID
-                        ilike(users.name, `%${query}%`),       // case-insensitive name search
-                        ilike(users.email, `%${query}%`),      // also allow email search
+                        like(users.customId, searchPattern),
+                        like(users.name, searchPattern),
+                        like(users.email, searchPattern),
+                        like(patients.phoneNumber, searchPattern),
+                        like(patients.chronicConditions, searchPattern),
                     )
                 )
             )

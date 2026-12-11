@@ -249,7 +249,13 @@ export function buildOncologyBrief(input: {
     const oncologyTimeline = timeline.filter((event) =>
         isOncologyText(event?.title) || isOncologyText(event?.description)
     );
-    const hasOncologyData = Boolean(metadata.length || oncologyDiagnostic || oncologyTimeline.length);
+    const markers = collectLatestMarkers(healthParams, reports);
+    const hasOncologyData = Boolean(
+        metadata.some(item => Object.values(item).some(value => Boolean(safeString(value)))) ||
+        oncologyDiagnostic ||
+        oncologyTimeline.length ||
+        markers.length
+    );
 
     const evidence = [
         safeString(primaryMeta.screeningStatus),
@@ -260,27 +266,27 @@ export function buildOncologyBrief(input: {
     ].filter(Boolean).slice(0, 5);
 
     const lanes = [
-        { label: 'Screening gap', status: safeString(primaryMeta.screeningStatus) || 'Reviewed' },
-        { label: 'Clinical trend', status: safeString(primaryMeta.trendStatus) || 'Trend reviewed' },
-        { label: 'Marker follow-up', status: safeString(primaryMeta.closedLoopStatus) || 'Disposition documented' },
+        { label: 'Screening gap', status: safeString(primaryMeta.screeningStatus) || 'Not recorded' },
+        { label: 'Clinical trend', status: safeString(primaryMeta.trendStatus) || 'Not recorded' },
+        { label: 'Marker follow-up', status: safeString(primaryMeta.closedLoopStatus) || 'Not recorded' },
     ];
 
     return {
         hasOncologyData,
-        diagnosis: safeString(primaryMeta.diagnosis) || safeString(oncologyDiagnostic?.conditionName) || 'Oncology diagnosis recorded',
+        diagnosis: safeString(primaryMeta.diagnosis) || safeString(oncologyDiagnostic?.conditionName) || 'Not recorded',
         stage: safeString(primaryMeta.stage) || 'Stage not recorded',
         tnm: safeString(primaryMeta.tnm) || 'TNM not recorded',
         diagnosisDate: formatDate(primaryMeta.diagnosisDate || oncologyDiagnostic?.createdAt),
-        carePhase: safeString(primaryMeta.carePhase) || safeString(oncologyDiagnostic?.conditionStatus) || 'Active follow-up',
-        treatmentIntent: safeString(primaryMeta.treatmentIntent) || 'Clinician documented plan',
-        currentPlan: safeString(primaryMeta.currentPlan) || safeString(oncologyDiagnostic?.treatmentPlan) || 'Care plan documented by clinician',
-        nextMilestone: safeString(primaryMeta.nextMilestone) || 'Next review scheduled',
-        owner: safeString(primaryMeta.owner) || 'Oncology care team',
+        carePhase: safeString(primaryMeta.carePhase) || safeString(oncologyDiagnostic?.conditionStatus) || 'Not recorded',
+        treatmentIntent: safeString(primaryMeta.treatmentIntent) || 'Not recorded',
+        currentPlan: safeString(primaryMeta.currentPlan) || safeString(oncologyDiagnostic?.treatmentPlan) || 'Not recorded',
+        nextMilestone: safeString(primaryMeta.nextMilestone) || 'Not recorded',
+        owner: safeString(primaryMeta.owner) || 'Not recorded',
         dataWindow: safeString(primaryMeta.dataWindow) || getDataWindow(timeline, reports),
-        patientSummary: safeString(primaryMeta.patientSummary) || 'Your care team is tracking your diagnosis, treatment plan, appointments, and follow-up results in one place.',
-        clinicianSummary: safeString(primaryMeta.clinicianSummary) || safeString(oncologyDiagnostic?.clinicalNotes) || 'Longitudinal oncology record available for clinician review.',
+        patientSummary: safeString(primaryMeta.patientSummary) || 'Not recorded',
+        clinicianSummary: safeString(primaryMeta.clinicianSummary) || safeString(oncologyDiagnostic?.clinicalNotes) || 'Not recorded',
         evidence,
         lanes,
-        markers: collectLatestMarkers(healthParams, reports),
+        markers,
     };
 }

@@ -59,6 +59,11 @@ interface PatientRecord {
     addedAt?: string | Date | null;
 }
 
+interface UniversalPatientRecord extends PatientRecord {
+    email?: string | null;
+    phoneNumber?: string | null;
+}
+
 interface DashboardStat {
     label: string;
     value: string | number;
@@ -185,10 +190,49 @@ const tooltipStyle = {
 export default function DoctorDashboard({ user, initialData }: Props) {
     const [filter, setFilter] = useState<"all" | "high" | "moderate" | "low">("all");
     const [searchQuery, setSearchQuery] = useState("");
+    const [universalResults, setUniversalResults] = useState<UniversalPatientRecord[]>([]);
+    const [searchLoading, setSearchLoading] = useState(false);
+    const [searchError, setSearchError] = useState("");
     const [news, setNews] = useState<HealthNewsItem[]>([]);
     const [newsLoading, setNewsLoading] = useState(true);
 
     const patients: PatientRecord[] = useMemo(() => initialData?.patients || [], [initialData]);
+
+    useEffect(() => {
+        const query = searchQuery.trim();
+        const controller = new AbortController();
+        const timer = window.setTimeout(() => {
+            if (query.length < 3) {
+                setUniversalResults([]);
+                setSearchLoading(false);
+                setSearchError("");
+                return;
+            }
+
+            setSearchLoading(true);
+            setSearchError("");
+            fetch(`/api/doctor/search-patients?q=${encodeURIComponent(query)}`, { signal: controller.signal })
+                .then(async response => {
+                    const result = await response.json();
+                    if (!response.ok) throw new Error(result.error || "Patient search failed");
+                    setUniversalResults(result.patients || []);
+                })
+                .catch(error => {
+                    if (error?.name !== "AbortError") {
+                        setUniversalResults([]);
+                        setSearchError(error instanceof Error ? error.message : "Patient search failed");
+                    }
+                })
+                .finally(() => {
+                    if (!controller.signal.aborted) setSearchLoading(false);
+                });
+        }, 150);
+
+        return () => {
+            window.clearTimeout(timer);
+            controller.abort();
+        };
+    }, [searchQuery]);
 
     const doctorFirstName = useMemo(() => {
         const full = user?.name || "Doctor";
@@ -437,17 +481,8 @@ export default function DoctorDashboard({ user, initialData }: Props) {
         });
     }, [patients, filter, searchQuery]);
 
-    // Inline results (independent of the Action Queue risk filter buttons)
-    const searchResults = useMemo(() => {
-        const q = searchQuery.trim().toLowerCase();
-        if (!q) return [];
-        return patients
-            .filter(p => matchesPatientQuery(p, q))
-            .sort((a, b) => {
-                const order: Record<RiskLevel, number> = { "High risk": 0, "Moderate": 1, "Low risk": 2 };
-                return order[classifyRisk(a.chronicConditions)] - order[classifyRisk(b.chronicConditions)];
-            });
-    }, [patients, searchQuery]);
+    // Inline results come from the universal server-side patient search.
+    const searchResults = universalResults;
 
     const todayStr = new Date().toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 
@@ -478,14 +513,14 @@ export default function DoctorDashboard({ user, initialData }: Props) {
                         Patient Directory &amp; Pathway Search
                     </h2>
                     <p className="text-xs text-teal-100 font-medium mb-4">
-                        Search patient EHR profiles by name, ID, diagnosis, or risk tier
+                        Search every registered patient by name, ID, email, phone, diagnosis, or risk tier
                     </p>
 
                     <div className="relative flex items-center w-full">
                         <Search className="absolute left-4.5 w-5 h-5 text-slate-400 pointer-events-none" />
                         <input
                             type="text"
-                            placeholder="Type patient name, ID (e.g. NRV-ONC-001), or diagnosis (e.g. Breast, Prostate, Lung)..."
+                            placeholder="Type patient name, ID, email, phone, or diagnosis..."
                             value={searchQuery}
                             onChange={e => setSearchQuery(e.target.value)}
                             className="w-full pl-12 pr-10 py-3.5 bg-white text-slate-900 rounded-2xl text-sm font-bold placeholder-slate-400 outline-none shadow-md focus:ring-4 focus:ring-teal-300 transition-all"
@@ -503,7 +538,7 @@ export default function DoctorDashboard({ user, initialData }: Props) {
                     {searchQuery && (
                         <>
                             <div className="flex items-center justify-between mt-2.5 text-xs font-semibold text-teal-100">
-                                <span>{searchResults.length} match{searchResults.length === 1 ? "" : "es"}</span>
+                                <span>{searchLoading ? "Searching all patients..." : `${searchResults.length} match${searchResults.length === 1 ? "" : "es"}`}</span>
                                 <button
                                     onClick={() => setSearchQuery("")}
                                     className="underline underline-offset-2 hover:text-white"
@@ -512,16 +547,23 @@ export default function DoctorDashboard({ user, initialData }: Props) {
                                 </button>
                             </div>
 
-                            {/* ── Inline search results dropdown ── */}
+                            {searchError && <p className="mt-2 text-xs font-bold text-rose-100">{searchError}</p>}
+
+                            {/* ── Inline universal search results dropdown ── */}
                             <div className="mt-3 bg-white rounded-2xl shadow-xl border border-slate-100 divide-y divide-slate-100 max-h-80 overflow-y-auto">
-                                {searchResults.length === 0 ? (
+                                {searchLoading ? (
+                                    <div className="px-4 py-6 text-center">
+                                        <RefreshCw className="w-6 h-6 mx-auto mb-1 text-teal-500 animate-spin" />
+                                        <p className="text-xs font-bold text-slate-500">Searching all registered patients...</p>
+                                    </div>
+                                ) : searchResults.length === 0 ? (
                                     <div className="px-4 py-6 text-center">
                                         <Users className="w-6 h-6 mx-auto mb-1 text-slate-300" />
                                         <p className="text-xs font-bold text-slate-500">
                                             No patients match "{searchQuery}"
                                         </p>
                                         <p className="text-[10px] font-semibold text-slate-400 mt-0.5">
-                                            Search by name, ID (e.g. NRV-ONC-001), diagnosis, or risk tier
+                                            Search by name, ID, email, phone, diagnosis, or risk tier
                                         </p>
                                     </div>
                                 ) : (

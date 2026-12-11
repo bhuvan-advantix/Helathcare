@@ -425,6 +425,7 @@ export async function processUploadedReport(cloudinaryUrl: string, userId: strin
             // 5. Extract Health Parameters
             await extractAndStoreHealthParameters(patient.id, report.id, testResults, reportDate || new Date().toISOString());
 
+            revalidatePath('/dashboard');
             return {
                 success: true,
                 reportId: report.id,

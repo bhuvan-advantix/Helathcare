@@ -3,7 +3,7 @@
 import { db } from "@/db";
 import {
     staffAccounts, patients, users, medications, doctors,
-    timelineEvents, patientVitals, patientAllergies, patientConditions
+    timelineEvents, patientVitals, patientAllergies, patientConditions, doctorPatientRelations
 } from "@/db/schema";
 import { eq, desc, and, like, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
@@ -337,6 +337,53 @@ export async function getAvailableDoctors(): Promise<{
         success: true,
         doctors: enriched.filter(d => !d.isBanned),
     };
+}
+
+// ─── Add Patient to Doctor Clinic ────────────────────────────────────────────
+
+export async function addPatientToDoctorClinic(
+    patientId: string,
+    doctorId: string
+): Promise<{ success: boolean; message?: string; error?: string }> {
+    const staff = await getStaffSession();
+    if (!staff) return { success: false, error: "Unauthorized" };
+
+    const [patient] = await db
+        .select({ id: patients.id })
+        .from(patients)
+        .where(eq(patients.id, patientId))
+        .limit(1);
+    if (!patient) return { success: false, error: "Patient not found" };
+
+    const [doctor] = await db
+        .select({ id: doctors.id, approvalStatus: doctors.approvalStatus, isBanned: users.isBanned })
+        .from(doctors)
+        .innerJoin(users, eq(users.id, doctors.userId))
+        .where(eq(doctors.id, doctorId))
+        .limit(1);
+    if (!doctor || doctor.approvalStatus !== "approved" || doctor.isBanned) {
+        return { success: false, error: "Doctor is not available for clinic assignment" };
+    }
+
+    const [existing] = await db
+        .select({ id: doctorPatientRelations.id })
+        .from(doctorPatientRelations)
+        .where(and(
+            eq(doctorPatientRelations.doctorId, doctorId),
+            eq(doctorPatientRelations.patientId, patientId),
+        ))
+        .limit(1);
+
+    if (existing) {
+        return { success: true, message: "Patient is already assigned to this doctor" };
+    }
+
+    await db.insert(doctorPatientRelations).values({ doctorId, patientId });
+    revalidatePath("/staff");
+    revalidatePath("/staff/dashboard");
+    revalidatePath("/doctor/dashboard");
+
+    return { success: true, message: "Patient added to the doctor's clinic" };
 }
 
 // ─── Create Appointment ───────────────────────────────────────────────────────

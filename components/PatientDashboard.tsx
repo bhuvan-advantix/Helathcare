@@ -5,7 +5,7 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { cn } from '@/lib/utils';
-import { addMedication, stopMedication, restartMedication } from '@/app/actions/medications';
+import { addMedication, stopMedication, restartMedication, updateMedication } from '@/app/actions/medications';
 import { uploadLabReport, getLabReports, deleteLabReport, processUploadedReport } from '@/app/actions/labReports';
 import { getCloudinarySignature } from '@/app/actions/cloudinarySignature';
 import confetti from 'canvas-confetti';
@@ -465,7 +465,15 @@ function evaluateStatusFromRange(value: string | null, referenceRange?: string |
     return storedStatus && storedStatus.trim() ? storedStatus.trim() : 'unknown';
 }
 
-const HealthMetricCard = ({ title, value, unit, status, date, referenceRange, historyPoints }: { title: string, value: string | null, unit: string, status?: string, date?: string | null, referenceRange?: string | null, historyPoints?: number[] }) => {
+const HealthMetricCard = ({ title, value, unit, status, date, referenceRange, historyPoints, zeroOnly = false, showZeroWhenMissing = false }: { title: string, value: string | null, unit: string, status?: string, date?: string | null, referenceRange?: string | null, historyPoints?: number[], zeroOnly?: boolean, showZeroWhenMissing?: boolean }) => {
+    if (zeroOnly) {
+        return (
+            <div className="rounded-2xl p-5 border shadow-sm h-[185px] bg-slate-50 border-slate-200/80 flex items-center justify-center">
+                <span className="text-3xl font-bold leading-none text-slate-400">0</span>
+            </div>
+        );
+    }
+
     // Format date nicely
     const formatDate = (dateStr: string | null) => {
         if (!dateStr) return '-';
@@ -488,12 +496,13 @@ const HealthMetricCard = ({ title, value, unit, status, date, referenceRange, hi
         return cleaned;
     };
 
-    const finalValue = cleanValue(value);
+    const missingZeroValue = showZeroWhenMissing && !value;
+    const finalValue = missingZeroValue ? '0' : cleanValue(value);
 
-    const displayStatus = finalValue ? evaluateStatusFromRange(finalValue, referenceRange, status) : 'unknown';
+    const displayStatus = missingZeroValue ? '' : finalValue ? evaluateStatusFromRange(finalValue, referenceRange, status) : 'unknown';
     const s = displayStatus.toLowerCase();
     const isWarningOrHigh = s.includes('high') || s.includes('low') || s.includes('critical') || s.includes('elevated') || s.includes('abnormal') || s.includes('warning');
-    const isUnknown = s === 'unknown';
+    const isUnknown = !missingZeroValue && s === 'unknown';
 
     // Status Badge Details
     let badgeText = s;
@@ -510,7 +519,7 @@ const HealthMetricCard = ({ title, value, unit, status, date, referenceRange, hi
 
     // Trend indicator
     let trendArrow = "•";
-    let trendText = "baseline range";
+    let trendText = missingZeroValue ? "not available" : "baseline range";
     let trendStyle = "text-slate-500";
 
     const sparkPoints = historyPoints && historyPoints.length >= 2 ? historyPoints : null;
@@ -527,7 +536,7 @@ const HealthMetricCard = ({ title, value, unit, status, date, referenceRange, hi
         trendArrow = "•";
         trendText = "no reference range";
         trendStyle = "text-slate-400 font-medium";
-    } else if (s === 'normal' || s === '') {
+    } else if (!missingZeroValue && (s === 'normal' || s === '')) {
         trendArrow = "✓";
         trendText = "normal baseline";
         trendStyle = "text-emerald-600 font-semibold";
@@ -538,7 +547,7 @@ const HealthMetricCard = ({ title, value, unit, status, date, referenceRange, hi
             {/* Top row: Title and Status badge */}
             <div className="flex justify-between items-start relative z-10">
                 <h3 className="text-[15px] font-semibold text-slate-900 leading-tight pr-2 group-hover:text-teal-700 transition-colors">{title}</h3>
-                {finalValue && (
+                {finalValue && !missingZeroValue && (
                     <span className={`shrink-0 px-2 py-0.5 rounded-full text-[10px] font-medium tracking-wide ring-1 ring-inset ${badgeStyle}`}>
                         {badgeText}
                     </span>
@@ -556,7 +565,7 @@ const HealthMetricCard = ({ title, value, unit, status, date, referenceRange, hi
                             <span className="text-[11px] font-medium text-slate-500 pb-0.5">{unit}</span>
                         </>
                     ) : (
-                        <span className="text-lg font-semibold leading-none text-slate-400">No data</span>
+                        <span className="text-3xl font-bold leading-none text-slate-400">-</span>
                     )}
                 </div>
 
@@ -1147,7 +1156,13 @@ const AddMedicationModal = ({ patientId, onClose, initialData }: { patientId: st
         setError("");
 
         try {
-            const result = await addMedication(patientId, formData);
+            const isLegacyMedication = String(initialData?.id || '').startsWith('legacy-');
+            const result = initialData && !isLegacyMedication
+                ? await updateMedication(patientId, initialData.id, {
+                    ...formData,
+                    durationDays: initialData.durationDays ?? null
+                })
+                : await addMedication(patientId, formData);
             if (result.success) {
                 onClose();
             } else {
@@ -1161,16 +1176,16 @@ const AddMedicationModal = ({ patientId, onClose, initialData }: { patientId: st
     };
 
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
+        <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center overflow-y-auto bg-slate-900/60 backdrop-blur-sm p-3 sm:p-4">
             <motion.div
                 initial={{ opacity: 0, scale: 0.95, y: 20 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.95, y: 20 }}
-                className="bg-white rounded-3xl shadow-2xl max-w-lg w-full overflow-hidden flex flex-col border border-slate-100"
+                className="my-auto bg-white rounded-3xl shadow-2xl max-w-lg w-full max-h-[calc(100vh-1.5rem)] sm:max-h-[calc(100vh-2rem)] overflow-x-hidden overflow-y-auto flex flex-col border border-slate-100"
             >
-                <div className="p-8 border-b border-slate-100 flex justify-between items-center bg-slate-50/30">
+                <div className="p-5 sm:p-8 border-b border-slate-100 flex justify-between items-center bg-slate-50/30">
                     <div>
-                        <h3 className="text-2xl font-black text-slate-900 tracking-tight">{initialData ? "Update Medication" : "Add Medication"}</h3>
+                        <h3 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">{initialData ? "Update Medication" : "Add Medication"}</h3>
                         <p className="text-slate-500 font-medium text-sm mt-1">{initialData ? "Complete the details" : "Track your daily intakes"}</p>
                     </div>
                     <button onClick={onClose} className="p-2 bg-white rounded-full border border-slate-200 text-slate-400 hover:text-slate-600 hover:bg-slate-50 transition-colors">
@@ -1178,7 +1193,7 @@ const AddMedicationModal = ({ patientId, onClose, initialData }: { patientId: st
                     </button>
                 </div>
 
-                <form onSubmit={handleSubmit} className="p-8 space-y-6">
+                <form onSubmit={handleSubmit} className="p-5 sm:p-8 space-y-4 sm:space-y-6">
                     {error && (
                         <div className="p-4 bg-red-50 text-red-700 font-medium text-sm rounded-xl flex items-center gap-3 border border-red-100">
                             <AlertCircle className="w-5 h-5" />
@@ -1186,8 +1201,8 @@ const AddMedicationModal = ({ patientId, onClose, initialData }: { patientId: st
                         </div>
                     )}
 
-                    <div className="grid grid-cols-2 gap-6">
-                        <div className="col-span-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6">
+                        <div className="col-span-1 sm:col-span-2">
                             <label className="block text-sm font-bold text-slate-700 mb-2">Medicine Name <span className="text-red-500">*</span></label>
                             <input
                                 required
@@ -1253,7 +1268,7 @@ const AddMedicationModal = ({ patientId, onClose, initialData }: { patientId: st
                             </div>
                         </div>
 
-                        <div className="col-span-2">
+                        <div className="col-span-1 sm:col-span-2">
                             <label className="block text-sm font-bold text-slate-700 mb-2">Purpose / Condition</label>
                             <input
                                 type="text"
@@ -1264,7 +1279,7 @@ const AddMedicationModal = ({ patientId, onClose, initialData }: { patientId: st
                             />
                         </div>
 
-                        <div className="col-span-2">
+                        <div className="col-span-1 sm:col-span-2">
                             <label className="block text-sm font-bold text-slate-700 mb-2">Start Date <span className="text-red-500">*</span></label>
                             <input
                                 required
@@ -1276,7 +1291,7 @@ const AddMedicationModal = ({ patientId, onClose, initialData }: { patientId: st
                         </div>
                     </div>
 
-                    <div className="pt-4 flex gap-4">
+                    <div className="pt-4 flex flex-col-reverse sm:flex-row gap-3 sm:gap-4">
                         <button
                             type="button"
                             onClick={onClose}
@@ -1629,24 +1644,67 @@ export default function PatientDashboard({ data }: DashboardProps) {
                         animate={!showWelcome ? "visible" : "hidden"}
                         className="space-y-8"
                     >
-                        {/* AI Universal Early Detection Card */}
-                        <motion.div variants={itemVariants}>
-                            <AIEarlyDetectionCard data={earlyDetectionResult} patientName={user?.name || "Patient"} />
-                        </motion.div>
+                        {/* AI Universal Early Detection Card — only shown when medical data has been extracted */}
+                        {(Object.keys(healthParameters || {}).length > 0 || (labReportsData && labReportsData.length > 0)) && (
+                            <motion.div variants={itemVariants}>
+                                <AIEarlyDetectionCard data={earlyDetectionResult} patientName={user?.name || "Patient"} />
+                            </motion.div>
+                        )}
 
                         {/* General Wellness & Metabolic Baseline */}
 
                         {(() => {
-                            const slots = [
+                            type DashboardMetricCard = {
+                                key: string;
+                                title: string;
+                                value: string | null;
+                                unit: string;
+                                status?: string;
+                                referenceRange?: string | null;
+                                date?: string | null;
+                                historyPoints?: number[];
+                                zeroOnly?: boolean;
+                                showZeroWhenMissing?: boolean;
+                            };
+
+                            const fixedSlots = [
                                 { title: 'Blood Pressure', unit: 'mmHg', aliases: ['blood pressure', 'bp', 'systolic/diastolic'] },
                                 { title: 'Blood Glucose', unit: 'mg/dL', aliases: ['blood glucose', 'glucose', 'fasting blood sugar', 'fbs', 'random blood sugar', 'rbs'] },
-                                { title: 'HbA1c', unit: '%', aliases: ['hba1c', 'hemoglobin a1c', 'glycated hemoglobin', 'a1c'] },
-                                { title: 'Total Cholesterol', unit: 'mg/dL', aliases: ['total cholesterol', 'cholesterol', 'serum cholesterol'] },
                             ];
 
                             const paramEntries = healthParameters ? Object.entries(healthParameters) : [];
 
-                            const finalCards = slots.map(slot => {
+                            const allExtractedTests: Array<{ name: string; value: string; unit: string; status?: string; referenceRange?: string | null; date?: string | null }> = [];
+                            if (labReportsData && labReportsData.length > 0) {
+                                labReportsData.forEach((report: any) => {
+                                    try {
+                                        const parsed = typeof report.extractedData === 'string'
+                                            ? JSON.parse(report.extractedData)
+                                            : report.extractedData;
+                                        const categories = parsed?.results || parsed?.testResults || (Array.isArray(parsed) ? parsed : []);
+                                        if (Array.isArray(categories)) {
+                                            categories.forEach((cat: any) => {
+                                                (cat?.tests || []).forEach((t: any) => {
+                                                    if (t?.name && t?.value) {
+                                                        allExtractedTests.push({
+                                                            name: String(t.name),
+                                                            value: String(t.value),
+                                                            unit: t.unit || '',
+                                                            status: t.status,
+                                                            referenceRange: t.referenceRange || null,
+                                                            date: report.reportDate || null,
+                                                        });
+                                                    }
+                                                });
+                                            });
+                                        }
+                                    } catch {
+                                        // Ignore malformed extractedData
+                                    }
+                                });
+                            }
+
+                            const fixedCards: DashboardMetricCard[] = fixedSlots.map((slot, index) => {
                                 const matches: Array<{ value: string; unit: string; status?: string; referenceRange?: string | null; date?: string | null }> = [];
 
                                 paramEntries.forEach(([key, p]: [string, any]) => {
@@ -1661,34 +1719,11 @@ export default function PatientDashboard({ data }: DashboardProps) {
                                     }
                                 });
 
-                                if (labReportsData && labReportsData.length > 0) {
-                                    labReportsData.forEach((report: any) => {
-                                        try {
-                                            const parsed = typeof report.extractedData === 'string'
-                                                ? JSON.parse(report.extractedData)
-                                                : report.extractedData;
-                                            const categories = parsed?.testResults || (Array.isArray(parsed) ? parsed : []);
-                                            if (Array.isArray(categories)) {
-                                                categories.forEach((cat: any) => {
-                                                    (cat?.tests || []).forEach((t: any) => {
-                                                        const name = (t?.name || '').toLowerCase();
-                                                        if (t?.value && slot.aliases.some(a => name.includes(a))) {
-                                                            matches.push({
-                                                                value: String(t.value),
-                                                                unit: t.unit || slot.unit,
-                                                                status: t.status,
-                                                                referenceRange: t.referenceRange || null,
-                                                                date: report.reportDate || null,
-                                                            });
-                                                        }
-                                                    });
-                                                });
-                                            }
-                                        } catch {
-                                            // Ignore malformed extractedData
-                                        }
-                                    });
-                                }
+                                allExtractedTests.forEach(t => {
+                                    if (slot.aliases.some(a => t.name.toLowerCase().includes(a))) {
+                                        matches.push(t);
+                                    }
+                                });
 
                                 matches.sort((a, b) => new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime());
                                 const latest = matches[0];
@@ -1700,22 +1735,60 @@ export default function PatientDashboard({ data }: DashboardProps) {
                                     .filter(n => !isNaN(n));
 
                                 return {
+                                    key: `fixed-${index}`,
                                     title: slot.title,
                                     value: latest ? latest.value : null,
-                                    unit: latest ? latest.unit : slot.unit,
+                                    unit: latest ? latest.unit : '',
                                     status: latest?.status,
                                     referenceRange: latest?.referenceRange,
                                     date: latest?.date || null,
                                     historyPoints: datedNumericPoints.length >= 2 ? datedNumericPoints : undefined,
+                                    showZeroWhenMissing: slot.title === 'Blood Glucose' && !latest,
                                 };
                             });
+
+                            const fixedAliases = fixedSlots.flatMap(s => s.aliases);
+                            const latestOtherTests = new Map<string, typeof allExtractedTests[number]>();
+                            allExtractedTests.forEach(t => {
+                                if (fixedAliases.some(a => t.name.toLowerCase().includes(a))) return;
+                                const key = t.name.trim().toLowerCase();
+                                const existing = latestOtherTests.get(key);
+                                const testTime = t.date ? new Date(t.date).getTime() : 0;
+                                const existingTime = existing?.date ? new Date(existing.date).getTime() : 0;
+                                if (!existing || testTime >= existingTime) latestOtherTests.set(key, t);
+                            });
+
+                            const otherCandidates = Array.from(latestOtherTests.values())
+                                .sort((a, b) => new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime());
+                            const dynamicCards: DashboardMetricCard[] = [0, 1].map(index => {
+                                const test = otherCandidates[index];
+                                return test
+                                    ? {
+                                        key: `report-${test.name.trim().toLowerCase()}`,
+                                        title: test.name,
+                                        value: test.value,
+                                        unit: test.unit,
+                                        status: test.status,
+                                        referenceRange: test.referenceRange,
+                                        date: test.date,
+                                    }
+                                    : {
+                                        key: `empty-dynamic-${index}`,
+                                        title: '',
+                                        value: '0',
+                                        unit: '',
+                                        zeroOnly: true,
+                                    };
+                            });
+
+                            const finalCards = [...fixedCards, ...dynamicCards];
 
                             return (
                                 <motion.div variants={itemVariants} id="section-health-parameters">
                                     <div className="flex justify-between items-end mb-6">
                                         <div>
                                             <h2 className="text-xl font-bold text-slate-900">General Wellness & Metabolic Baseline</h2>
-                                            <p className="text-xs text-slate-500 font-medium">Routine metabolic, tumor biomarker and lipid tracking</p>
+                                            <p className="text-xs text-slate-500 font-medium">Routine metabolic health tracking</p>
                                         </div>
                                         <Link
                                             href="/dashboard/health"
@@ -1726,8 +1799,8 @@ export default function PatientDashboard({ data }: DashboardProps) {
                                         </Link>
                                     </div>
                                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
-                                        {finalCards.map(card => (
-                                            <Link key={card.title} href={`/dashboard/health?param=${encodeURIComponent(card.title)}`}>
+                                        {finalCards.map(card => {
+                                            const metricCard = (
                                                 <HealthMetricCard
                                                     title={card.title}
                                                     value={card.value}
@@ -1736,9 +1809,15 @@ export default function PatientDashboard({ data }: DashboardProps) {
                                                     date={card.date}
                                                     referenceRange={card.referenceRange}
                                                     historyPoints={card.historyPoints}
+                                                    zeroOnly={card.zeroOnly}
+                                                    showZeroWhenMissing={card.showZeroWhenMissing}
                                                 />
-                                            </Link>
-                                        ))}
+                                            );
+
+                                            return card.zeroOnly
+                                                ? <div key={card.key}>{metricCard}</div>
+                                                : <Link key={card.key} href={`/dashboard/health?param=${encodeURIComponent(card.title)}`}>{metricCard}</Link>;
+                                        })}
                                     </div>
                                 </motion.div>
                             );
@@ -2059,18 +2138,16 @@ export default function PatientDashboard({ data }: DashboardProps) {
 
                                                                 {med.addedBy === 'Self' && (
                                                                     <>
-                                                                        {med.id.toString().startsWith('legacy-') && (
-                                                                            <button
-                                                                                onClick={() => {
-                                                                                    setEditingMed(med);
-                                                                                    setShowAddMedication(true);
-                                                                                }}
-                                                                                className="w-full sm:w-auto flex items-center justify-center gap-1.5 px-3 py-1.5 bg-yellow-50 text-yellow-700 rounded-lg hover:bg-yellow-100 transition-colors border border-yellow-200 group/edit animate-pulse shadow-sm"
-                                                                            >
-                                                                                <Edit2 className="w-3.5 h-3.5 group-hover/edit:scale-110 transition-transform" />
-                                                                                <span className="text-[10px] font-bold uppercase tracking-wider">Edit</span>
-                                                                            </button>
-                                                                        )}
+                                                                        <button
+                                                                            onClick={() => {
+                                                                                setEditingMed(med);
+                                                                                setShowAddMedication(true);
+                                                                            }}
+                                                                            className="w-full sm:w-auto flex items-center justify-center gap-1.5 px-3 py-1.5 bg-yellow-50 text-yellow-700 rounded-lg hover:bg-yellow-100 transition-colors border border-yellow-200 group/edit shadow-sm"
+                                                                        >
+                                                                            <Edit2 className="w-3.5 h-3.5 group-hover/edit:scale-110 transition-transform" />
+                                                                            <span className="text-[10px] font-bold uppercase tracking-wider">Edit</span>
+                                                                        </button>
 
                                                                         {med.status !== 'Stopped' ? (
                                                                             <button
@@ -2143,13 +2220,22 @@ export default function PatientDashboard({ data }: DashboardProps) {
                                             </span>
                                         </>
                                     )}
+                                    {uploadError && (
+                                        <div
+                                            role="alert"
+                                            className="mt-4 w-full max-w-full min-w-0 p-3 bg-red-50 text-red-600 text-sm font-medium rounded-lg flex items-center gap-2"
+                                            onClick={(event) => {
+                                                event.preventDefault();
+                                                event.stopPropagation();
+                                            }}
+                                        >
+                                            <AlertCircle className="w-4 h-4 shrink-0" />
+                                            <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                                                {uploadError}
+                                            </span>
+                                        </div>
+                                    )}
                                 </label>
-                                {uploadError && (
-                                    <div className="mt-4 p-3 bg-red-50 text-red-600 text-sm font-medium rounded-lg flex items-center gap-2">
-                                        <AlertCircle className="w-4 h-4" />
-                                        {uploadError}
-                                    </div>
-                                )}
                             </motion.div>
                         </div>
 
