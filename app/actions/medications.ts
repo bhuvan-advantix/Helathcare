@@ -27,6 +27,19 @@ export async function addMedication(patientId: string, data: AddMedicationData):
             return { success: false, error: "Unauthorized" };
         }
 
+        if (session.user.role === 'patient') {
+            const [patient] = await db.select({ id: patients.id })
+                .from(patients)
+                .where(and(eq(patients.id, patientId), eq(patients.userId, session.user.id)))
+                .limit(1);
+
+            if (!patient) {
+                return { success: false, error: "Unauthorized" };
+            }
+        } else if (session.user.role !== 'doctor') {
+            return { success: false, error: "Unauthorized" };
+        }
+
         const addedBy = session.user.role === 'doctor' ? `Dr. ${session.user.name}` : 'Self';
 
         await db.insert(medications).values({
@@ -149,29 +162,56 @@ export async function hideMedication(medicationId: string): Promise<{ success: b
 export async function updateMedication(
     patientId: string,
     medicationId: string,
-    data: { name: string; dosage?: string; purpose?: string; frequency?: string; status?: string; originalName?: string; durationDays?: number | null },
+    data: { name: string; dosage?: string; purpose?: string; frequency?: string; startDate?: string; status?: string; originalName?: string; durationDays?: number | null },
     isLegacy?: boolean
 ): Promise<{ success: boolean; error?: string }> {
     try {
         await ensureMedicationsSchema();
         const session = await getServerSession(authOptions);
 
-        if (!session || !session.user || session.user.role !== 'doctor') {
+        if (!session || !session.user) {
             return { success: false, error: "Unauthorized" };
         }
 
-        const addedBy = `Dr. ${session.user.name}`;
+        let whereClause;
+        if (session.user.role === 'doctor') {
+            whereClause = eq(medications.id, medicationId);
+        } else if (session.user.role === 'patient' && !isLegacy) {
+            const [patient] = await db.select({ id: patients.id })
+                .from(patients)
+                .where(and(eq(patients.id, patientId), eq(patients.userId, session.user.id)))
+                .limit(1);
+
+            if (!patient) {
+                return { success: false, error: "Unauthorized" };
+            }
+
+            whereClause = and(
+                eq(medications.id, medicationId),
+                eq(medications.patientId, patientId),
+                eq(medications.addedBy, 'Self')
+            );
+        } else {
+            return { success: false, error: "Unauthorized" };
+        }
 
         if (!isLegacy) {
-            await db.update(medications).set({
+            const result = await db.update(medications).set({
                 name: data.name,
                 dosage: data.dosage,
                 purpose: data.purpose,
                 frequency: data.frequency,
-                durationDays: data.durationDays ?? null,
+                ...(data.startDate !== undefined && { startDate: data.startDate }),
+                ...(data.durationDays !== undefined && { durationDays: data.durationDays }),
                 ...(data.status && { status: data.status })
-            }).where(eq(medications.id, medicationId));
+            }).where(whereClause)
+                .returning({ updatedId: medications.id });
+
+            if (result.length === 0) {
+                return { success: false, error: "Medication not found or permission denied" };
+            }
         } else {
+            const addedBy = `Dr. ${session.user.name}`;
             await db.insert(medications).values({
                 patientId: patientId,
                 name: data.name,

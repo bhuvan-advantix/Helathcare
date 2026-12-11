@@ -53,6 +53,28 @@ body {
   background: #94a3b8;
 }
 
+.diagnostic-panel-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: #f8fafc transparent;
+}
+
+.diagnostic-panel-scrollbar::-webkit-scrollbar {
+  width: 6px;
+}
+
+.diagnostic-panel-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.diagnostic-panel-scrollbar::-webkit-scrollbar-thumb {
+  background: #f8fafc;
+  border-radius: 999px;
+}
+
+.diagnostic-panel-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: #e2e8f0;
+}
+
 /* Animation Keyframes */
 @keyframes blob {
   0% {

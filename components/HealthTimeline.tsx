@@ -246,7 +246,7 @@ export default function HealthTimeline({ user }: { user: any }) {
                     {/* Right Widget Column */}
                     <div className="flex flex-col gap-6 order-1 lg:order-2">
                         {/* Summary Widget */}
-                        <div className="bg-white rounded-[24px] border border-slate-100 shadow-xl shadow-slate-200/40 sticky top-28 overflow-hidden">
+                        <div className="bg-white rounded-[24px] border border-slate-100 shadow-xl shadow-slate-200/40 overflow-hidden">
                             <div className="p-6 bg-gradient-to-br from-teal-600 to-teal-500 relative overflow-hidden">
                                 <div className="absolute top-0 right-0 w-32 h-32 bg-white/10 rounded-full blur-2xl -mr-16 -mt-16 pointer-events-none"></div>
                                 <h3 className="font-bold text-white text-lg flex items-center gap-2 relative z-10">

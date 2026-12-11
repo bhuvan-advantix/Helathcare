@@ -39,6 +39,8 @@ export default function DoctorPatientProfileView({
     const [timelineFilter, setTimelineFilter] = useState('All');
     const [timelineSearch, setTimelineSearch] = useState('');
     const [selectedDiagId, setSelectedDiagId] = useState<string | null>(null);
+    const [showTreatmentDetails, setShowTreatmentDetails] = useState(false);
+    const [showClinicalNotesDetails, setShowClinicalNotesDetails] = useState(false);
 
     const activeDiagnostic = (diagnostics || []).find((d: any) => d.id === selectedDiagId) || (diagnostics || [])[0] || null;
 
@@ -394,7 +396,7 @@ export default function DoctorPatientProfileView({
                 </div>
 
                 {/* ── AI Universal Early Screening Alert ── */}
-                {(() => {
+                {(healthParams || []).length > 0 && (() => {
                     const earlyDetectionResult = analyzePatientEarlyDetection({
                         chronicConditions: patient?.chronicConditions,
                         lifestyle: patient?.lifestyle,
@@ -675,7 +677,7 @@ export default function DoctorPatientProfileView({
                     <div className="lg:col-span-8 space-y-4 sm:space-y-6">
 
                         {/* OnCoTrack Clinician Brief */}
-                        {oncologyBrief && (
+                        {oncologyBrief.hasOncologyData && (
                             <section className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
                                 <div className="px-4 py-3 sm:p-5 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between">
                                     <h2 className="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-2">
@@ -708,7 +710,7 @@ export default function DoctorPatientProfileView({
                                             </p>
                                         </div>
                                         <div className="rounded-xl border border-slate-100 bg-white p-4">
-                                            <p className="text-xs font-black text-slate-500 uppercase tracking-wider mb-3">Latest oncology markers & Trends</p>
+                                            <p className="text-xs font-black text-slate-500 uppercase tracking-wider mb-3">Latest oncology markers</p>
                                             {oncologyBrief.markers.length > 0 ? (
                                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                                                     {(() => {
@@ -728,38 +730,6 @@ export default function DoctorPatientProfileView({
                                                                 marker.status.toLowerCase().includes('critical') ||
                                                                 marker.status.toLowerCase().includes('elevated')
                                                             );
-
-                                                            // Get trend delta & historical points context
-                                                            const getTrendContext = (name: string, val: string) => {
-                                                                const n = name.toLowerCase();
-                                                                if (n.includes('free psa')) return {
-                                                                    text: '↓ 21.4% drop from 14% (3 mos ago • Urology Escalation)',
-                                                                    points: [14.0, 12.5, 11.0],
-                                                                    color: '#dc2626'
-                                                                };
-                                                                if (n.includes('ca 15-3')) return {
-                                                                    text: '↓ from 22.0 U/mL (3 mos ago • Post-op surveillance)',
-                                                                    points: [22.0, 19.5, 17.0],
-                                                                    color: '#0d9488'
-                                                                };
-                                                                if (n.includes('cea')) return {
-                                                                    text: val.includes('8.6') || val.includes('1.8') ? '↓ 79.5% reduction from 42.0 ng/mL at diagnosis' : 'Baseline tracked (↓ from 42.0 ng/mL)',
-                                                                    points: [42.0, 18.4, 8.6],
-                                                                    color: '#0d9488'
-                                                                };
-                                                                if (n.includes('psa')) return {
-                                                                    text: '↓ 73.0% velocity drop from 8.9 ng/mL (post-radiation)',
-                                                                    points: [8.9, 5.1, 2.4],
-                                                                    color: '#0d9488'
-                                                                };
-                                                                if (n.includes('cyfra')) return {
-                                                                    text: '↓ 39.7% reduction from 6.8 ng/mL (3 mos ago)',
-                                                                    points: [6.8, 5.2, 4.1],
-                                                                    color: '#dc2626'
-                                                                };
-                                                                return null;
-                                                            };
-                                                            const trendData = getTrendContext(marker.name, marker.value);
 
                                                             return (
                                                                 <div
@@ -793,41 +763,7 @@ export default function DoctorPatientProfileView({
                                                                             </p>
                                                                         </div>
 
-                                                                        {/* Mini Sparkline Graph */}
-                                                                        {trendData?.points && (
-                                                                            <div className="shrink-0 pl-2">
-                                                                                <svg width="50" height="18" className="overflow-visible">
-                                                                                    {(() => {
-                                                                                        const pts = trendData.points;
-                                                                                        const min = Math.min(...pts);
-                                                                                        const max = Math.max(...pts) || 1;
-                                                                                        const range = (max - min) || 1;
-                                                                                        const coords = pts.map((v, i) => {
-                                                                                            const x = (i / (pts.length - 1)) * 50;
-                                                                                            const y = 18 - ((v - min) / range) * 14 - 2;
-                                                                                            return `${x.toFixed(1)},${y.toFixed(1)}`;
-                                                                                        });
-                                                                                        const strokeColor = isAbnormal ? '#dc2626' : '#0d9488';
-                                                                                        return (
-                                                                                            <>
-                                                                                                <path d={`M ${coords.join(' L ')}`} fill="none" stroke={strokeColor} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                                                                                                {coords.map((c, i) => {
-                                                                                                    const [cx, cy] = c.split(',');
-                                                                                                    return <circle key={i} cx={cx} cy={cy} r="2" fill={i === coords.length - 1 ? strokeColor : '#ffffff'} stroke={strokeColor} strokeWidth="1" />;
-                                                                                                })}
-                                                                                            </>
-                                                                                        );
-                                                                                    })()}
-                                                                                </svg>
-                                                                            </div>
-                                                                        )}
                                                                     </div>
-
-                                                                    {trendData?.text && (
-                                                                        <p className={`text-[9.5px] font-extrabold mt-1.5 leading-tight ${isAbnormal ? 'text-red-700' : 'text-teal-700'}`}>
-                                                                            {trendData.text}
-                                                                        </p>
-                                                                    )}
                                                                 </div>
                                                             );
                                                         });
@@ -1509,8 +1445,8 @@ export default function DoctorPatientProfileView({
                                                             </div>
                                                         </div>
                                                         <div className="flex-1 min-w-0">
-                                                            <h4 className="font-bold text-sm text-slate-900">{event.title}</h4>
-                                                            <p className="text-xs text-slate-500 mt-0.5">{event.description || "No specific details"}</p>
+                                                            <h4 className="font-bold text-sm text-slate-900 break-words">{event.title}</h4>
+                                                            <p className="text-xs text-slate-500 mt-0.5 whitespace-pre-wrap break-words">{event.description || "No specific details"}</p>
                                                             <div className="mt-1.5 flex items-center gap-2">
                                                                 <span className={`px-2 py-0.5 text-[10px] font-bold uppercase rounded-md border ${
                                                                     event.status === 'completed' ? 'bg-emerald-50 text-emerald-600 border-emerald-100' :
@@ -1557,9 +1493,9 @@ export default function DoctorPatientProfileView({
                                                             <div className="absolute left-5 top-3.5 -translate-x-1/2 w-4 h-4 rounded-full border-2 border-white ring-2 ring-teal-400 bg-teal-500 z-10 shadow-sm" />
                                                             <div className="bg-slate-50/80 hover:bg-white p-4 rounded-xl border border-slate-200 shadow-sm transition-all hover:shadow-md">
                                                                 <div className="flex items-start justify-between gap-3">
-                                                                    <div>
-                                                                        <h4 className="font-black text-sm sm:text-base text-slate-900">{event.title}</h4>
-                                                                        <p className="text-[11px] text-slate-400 font-bold mt-0.5 flex items-center gap-2">
+                                                                    <div className="min-w-0">
+                                                                        <h4 className="font-black text-sm sm:text-base text-slate-900 break-words">{event.title}</h4>
+                                                                        <p className="text-[11px] text-slate-400 font-bold mt-0.5 flex flex-wrap items-center gap-2 break-words">
                                                                             <span>{new Date(event.eventDate).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}</span>
                                                                             <span>•</span>
                                                                             <span className="uppercase text-teal-600 font-black">{event.eventType}</span>
@@ -1574,7 +1510,7 @@ export default function DoctorPatientProfileView({
                                                                 </div>
 
                                                                 {event.description && (
-                                                                    <p className="text-xs sm:text-sm text-slate-600 font-medium mt-2 leading-relaxed whitespace-pre-wrap">
+                                                                    <p className="text-xs sm:text-sm text-slate-600 font-medium mt-2 leading-relaxed whitespace-pre-wrap break-words">
                                                                         {event.description}
                                                                     </p>
                                                                 )}
@@ -1713,30 +1649,54 @@ export default function DoctorPatientProfileView({
                                             </div>
 
                                             {/* Clinical Pathway Summary Cards (1/3) */}
-                                            <div className="lg:col-span-4 space-y-4">
+                                            <div className="lg:col-span-4 space-y-4 lg:h-[780px] lg:grid lg:grid-rows-2 lg:gap-4 lg:space-y-0">
                                                 {/* Treatment Plan */}
                                                 {activeDiagnostic.treatmentPlan && (
-                                                    <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
-                                                        <h4 className="text-xs font-black text-slate-900 uppercase tracking-wider mb-2 flex items-center gap-1.5">
-                                                            <Pill className="w-4 h-4 text-teal-600" />
-                                                            {activeDiagnostic.conditionStatus === 'source_transcribed' ? 'Record Note' : 'Treatment Plan'}
-                                                        </h4>
-                                                        <p className="text-xs text-slate-600 font-medium leading-relaxed whitespace-pre-wrap">
-                                                            {activeDiagnostic.treatmentPlan}
-                                                        </p>
+                                                    <div className="bg-white h-[380px] lg:h-full rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
+                                                        <div className="p-5 pb-3 flex items-center justify-between gap-3 shrink-0">
+                                                            <h4 className="text-xs font-black text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
+                                                                <Pill className="w-4 h-4 text-teal-600" />
+                                                                {activeDiagnostic.conditionStatus === 'source_transcribed' ? 'Record Note' : 'Treatment Plan'}
+                                                            </h4>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setShowTreatmentDetails(value => !value)}
+                                                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-600 text-[10px] font-black hover:bg-emerald-100 transition-colors"
+                                                            >
+                                                                {showTreatmentDetails ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                                                                {showTreatmentDetails ? 'Close' : 'View'}
+                                                            </button>
+                                                        </div>
+                                                        <div className={`diagnostic-panel-scrollbar min-h-0 flex-1 px-5 pb-5 ${showTreatmentDetails ? 'overflow-y-auto' : 'overflow-hidden'}`}>
+                                                            <p className="text-xs text-slate-600 font-medium leading-relaxed whitespace-pre-wrap">
+                                                                {activeDiagnostic.treatmentPlan}
+                                                            </p>
+                                                        </div>
                                                     </div>
                                                 )}
 
                                                 {/* Clinical Notes */}
                                                 {activeDiagnostic.clinicalNotes && (
-                                                    <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
-                                                        <h4 className="text-xs font-black text-slate-900 uppercase tracking-wider mb-2 flex items-center gap-1.5">
-                                                            <FileText className="w-4 h-4 text-rose-500" />
-                                                            {activeDiagnostic.conditionStatus === 'source_transcribed' ? 'Source Notes' : 'Diagnostic Clinical Notes'}
-                                                        </h4>
-                                                        <p className="text-xs text-slate-600 font-medium leading-relaxed whitespace-pre-wrap">
-                                                            {activeDiagnostic.clinicalNotes}
-                                                        </p>
+                                                    <div className="bg-white h-[380px] lg:h-full rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
+                                                        <div className="p-5 pb-3 flex items-center justify-between gap-3 shrink-0">
+                                                            <h4 className="text-xs font-black text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
+                                                                <FileText className="w-4 h-4 text-rose-500" />
+                                                                {activeDiagnostic.conditionStatus === 'source_transcribed' ? 'Source Notes' : 'Diagnostic Clinical Notes'}
+                                                            </h4>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setShowClinicalNotesDetails(value => !value)}
+                                                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-600 text-[10px] font-black hover:bg-emerald-100 transition-colors"
+                                                            >
+                                                                {showClinicalNotesDetails ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                                                                {showClinicalNotesDetails ? 'Close' : 'View'}
+                                                            </button>
+                                                        </div>
+                                                        <div className={`diagnostic-panel-scrollbar min-h-0 flex-1 px-5 pb-5 ${showClinicalNotesDetails ? 'overflow-y-auto' : 'overflow-hidden'}`}>
+                                                            <p className="text-xs text-slate-600 font-medium leading-relaxed whitespace-pre-wrap">
+                                                                {activeDiagnostic.clinicalNotes}
+                                                            </p>
+                                                        </div>
                                                     </div>
                                                 )}
                                             </div>

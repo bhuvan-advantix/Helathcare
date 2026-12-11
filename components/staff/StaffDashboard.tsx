@@ -15,7 +15,7 @@ import {
     searchPatientByIdOrName, registerWalkInPatient,
     getPatientForStaff, recordPatientVitals, staffLogout,
     createAppointmentForPatient, getStaffAppointmentStats,
-    getAvailableDoctors, getTodayQueue,
+    getAvailableDoctors, addPatientToDoctorClinic, getTodayQueue,
     updateQueueTokenStatus, deleteQueueToken
 } from '@/app/actions/staff';
 import { getLabOrdersForPatient, markLabOrdersPaid } from '@/app/actions/labOrders';
@@ -569,9 +569,35 @@ const PatientDetailPanel = ({ data, onBack, onAppointmentCreated }: { data: any;
     const [isPending, startTransition] = useTransition();
     const [showApptModal, setShowApptModal] = useState(false);
     const [apptSuccess, setApptSuccess] = useState(false);
+    const [clinicDoctors, setClinicDoctors] = useState<any[]>([]);
+    const [selectedDoctorId, setSelectedDoctorId] = useState('');
+    const [clinicMessage, setClinicMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
     const { patient, user, vitals: pastVitals, medications, appointments, staffHospital } = data;
     const latest = pastVitals?.[0];
+
+    useEffect(() => {
+        getAvailableDoctors().then(r => {
+            if (r.success && r.doctors) setClinicDoctors(r.doctors);
+        });
+    }, []);
+
+    const handleAddToClinic = () => {
+        if (!selectedDoctorId) {
+            setClinicMessage({ type: 'error', text: 'Please select a doctor.' });
+            return;
+        }
+
+        setClinicMessage(null);
+        startTransition(async () => {
+            const r = await addPatientToDoctorClinic(patient.id, selectedDoctorId);
+            setClinicMessage({
+                type: r.success ? 'success' : 'error',
+                text: r.success ? (r.message || 'Patient added to the doctor’s clinic.') : (r.error || 'Failed to add patient to clinic.'),
+            });
+            if (r.success) setSelectedDoctorId('');
+        });
+    };
 
     const handleSaveVitals = () => {
         if (!vitals.recordedByName.trim()) { setError('Please enter the staff name recording these vitals.'); return; }
@@ -621,6 +647,46 @@ const PatientDetailPanel = ({ data, onBack, onAppointmentCreated }: { data: any;
                     <InfoRow label="Allergies" value={patient.allergies} />
                     <InfoRow label="Conditions" value={patient.chronicConditions} />
                 </div>
+            </div>
+
+            {/* Clinic Assignment */}
+            <div className="bg-white rounded-2xl border-2 border-slate-100 p-5">
+                <div className="flex items-start gap-3 mb-3">
+                    <div className="w-9 h-9 rounded-xl bg-violet-50 border border-violet-100 flex items-center justify-center shrink-0">
+                        <UserCheck className="w-4 h-4 text-violet-600" />
+                    </div>
+                    <div>
+                        <h3 className="font-black text-slate-900">Add Patient to Doctor Clinic</h3>
+                        <p className="text-xs text-slate-500 font-medium mt-0.5">Assign this patient so the selected doctor can see and search them in the doctor panel.</p>
+                    </div>
+                </div>
+                <div className="flex flex-col sm:flex-row gap-2">
+                    <select
+                        value={selectedDoctorId}
+                        onChange={e => { setSelectedDoctorId(e.target.value); setClinicMessage(null); }}
+                        className="flex-1 border-2 border-slate-200 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:border-violet-500 bg-white"
+                    >
+                        <option value="">Select an approved doctor</option>
+                        {clinicDoctors.map(doctor => (
+                            <option key={doctor.id} value={doctor.id}>
+                                {doctor.name}{doctor.specialization ? ` — ${doctor.specialization}` : ''}
+                            </option>
+                        ))}
+                    </select>
+                    <button
+                        type="button"
+                        onClick={handleAddToClinic}
+                        disabled={isPending || !selectedDoctorId}
+                        className="px-4 py-2.5 bg-violet-600 hover:bg-violet-700 text-white text-sm font-black rounded-xl transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                        {isPending ? 'Adding...' : 'Add to Clinic'}
+                    </button>
+                </div>
+                {clinicMessage && (
+                    <p className={`text-xs font-bold mt-2 ${clinicMessage.type === 'success' ? 'text-emerald-600' : 'text-red-600'}`}>
+                        {clinicMessage.text}
+                    </p>
+                )}
             </div>
 
             {/* Appointment Success Banner */}

@@ -132,48 +132,6 @@ export async function getDoctorDashboardStats() {
 }
 
 
-export async function addPatientToClinic(patientId: string) {
-    const session = await getServerSession(authOptions);
-
-    if (!session || session.user.role !== 'doctor') {
-        return { success: false, error: "Unauthorized" };
-    }
-
-    try {
-        // Get Doctor ID
-        const [doctor] = await db.select().from(doctors).where(eq(doctors.userId, session.user.id)).limit(1);
-        if (!doctor) {
-            return { success: false, error: "Doctor profile not found" };
-        }
-
-        // Check if relation already exists
-        const existing = await db.select()
-            .from(doctorPatientRelations)
-            .where(
-                and(
-                    eq(doctorPatientRelations.doctorId, doctor.id),
-                    eq(doctorPatientRelations.patientId, patientId)
-                )
-            )
-            .limit(1);
-
-        if (existing.length > 0) {
-            return { success: true, message: "Patient already in your clinic" };
-        }
-
-        // Add relation
-        await db.insert(doctorPatientRelations).values({
-            doctorId: doctor.id,
-            patientId: patientId,
-        });
-
-        revalidatePath('/doctor/dashboard');
-        return { success: true, message: "Patient added to clinic successfully" };
-    } catch (error) {
-        console.error("Error adding patient to clinic:", error);
-        return { success: false, error: "Failed to add patient" };
-    }
-}
 export async function removePatientFromClinic(patientId: string) {
     const session = await getServerSession(authOptions);
 
