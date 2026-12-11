@@ -1673,10 +1673,13 @@ export default function PatientDashboard({ data }: DashboardProps) {
                             ];
 
                             const paramEntries = healthParameters ? Object.entries(healthParameters) : [];
+                            const reportsForCards = labReportsData.length > 0
+                                ? labReportsData
+                                : ((patient?.reports as any[]) || []);
 
                             const allExtractedTests: Array<{ name: string; value: string; unit: string; status?: string; referenceRange?: string | null; date?: string | null }> = [];
-                            if (labReportsData && labReportsData.length > 0) {
-                                labReportsData.forEach((report: any) => {
+                            if (reportsForCards.length > 0) {
+                                reportsForCards.forEach((report: any) => {
                                     try {
                                         const parsed = typeof report.extractedData === 'string'
                                             ? JSON.parse(report.extractedData)
@@ -1760,28 +1763,21 @@ export default function PatientDashboard({ data }: DashboardProps) {
 
                             const otherCandidates = Array.from(latestOtherTests.values())
                                 .sort((a, b) => new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime());
-                            const dynamicCards: DashboardMetricCard[] = [0, 1].map(index => {
-                                const test = otherCandidates[index];
-                                return test
-                                    ? {
-                                        key: `report-${test.name.trim().toLowerCase()}`,
-                                        title: test.name,
-                                        value: test.value,
-                                        unit: test.unit,
-                                        status: test.status,
-                                        referenceRange: test.referenceRange,
-                                        date: test.date,
-                                    }
-                                    : {
-                                        key: `empty-dynamic-${index}`,
-                                        title: '',
-                                        value: '0',
-                                        unit: '',
-                                        zeroOnly: true,
-                                    };
-                            });
+                            const dynamicCards: DashboardMetricCard[] = otherCandidates.slice(0, 2).map(test => ({
+                                key: `report-${test.name.trim().toLowerCase()}`,
+                                title: test.name,
+                                value: test.value,
+                                unit: test.unit,
+                                status: test.status,
+                                referenceRange: test.referenceRange,
+                                date: test.date,
+                            }));
 
                             const finalCards = [...fixedCards, ...dynamicCards];
+
+                            if (paramEntries.length === 0 && reportsForCards.length === 0) {
+                                return null;
+                            }
 
                             return (
                                 <motion.div variants={itemVariants} id="section-health-parameters">
