@@ -687,7 +687,7 @@ export default function DoctorDashboard({ user, initialData }: Props) {
                         </div>
 
                         <div className="h-64 w-full">
-                            <ResponsiveContainer width="100%" height="100%">
+                            <ResponsiveContainer width="100%" height="100%" minWidth={0}>
                                 <AreaChart data={trendData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                                     <defs>
                                         <linearGradient id="tealGrad" x1="0" y1="0" x2="0" y2="1">
@@ -721,7 +721,7 @@ export default function DoctorDashboard({ user, initialData }: Props) {
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 items-center">
                             <div className="h-52 relative flex items-center justify-center">
-                                <ResponsiveContainer width="100%" height="100%">
+                                <ResponsiveContainer width="100%" height="100%" minWidth={0}>
                                     <PieChart>
                                         <Pie
                                             data={riskPieData}
@@ -856,7 +856,7 @@ export default function DoctorDashboard({ user, initialData }: Props) {
                     </div>
 
                     <div className="h-64 w-full flex items-center justify-center">
-                        <ResponsiveContainer width="100%" height="100%">
+                        <ResponsiveContainer width="100%" height="100%" minWidth={0}>
                             <RadarChart cx="50%" cy="50%" outerRadius="75%" data={radarCareData}>
                                 <PolarGrid stroke="#e2e8f0" />
                                 <PolarAngleAxis dataKey="subject" stroke="#64748b" fontSize={11} fontWeight={700} />
@@ -889,7 +889,7 @@ export default function DoctorDashboard({ user, initialData }: Props) {
                     </div>
 
                     <div className="h-64 w-full">
-                        <ResponsiveContainer width="100%" height="100%">
+                        <ResponsiveContainer width="100%" height="100%" minWidth={0}>
                             <ComposedChart data={composedTrendData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                                 <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
                                 <XAxis dataKey="month" stroke="#94a3b8" fontSize={11} fontWeight={700} tickLine={false} axisLine={false} />
@@ -921,7 +921,7 @@ export default function DoctorDashboard({ user, initialData }: Props) {
                         </div>
 
                         <div className="h-60 w-full">
-                            <ResponsiveContainer width="100%" height="100%">
+                            <ResponsiveContainer width="100%" height="100%" minWidth={0}>
                                 <BarChart data={categoryData} barCategoryGap="25%">
                                     <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
                                     <XAxis dataKey="name" stroke="#94a3b8" fontSize={11} fontWeight={700} tickLine={false} axisLine={false} />
@@ -947,7 +947,7 @@ export default function DoctorDashboard({ user, initialData }: Props) {
                         </div>
 
                         <div className="h-56 w-full">
-                            <ResponsiveContainer width="100%" height="100%">
+                            <ResponsiveContainer width="100%" height="100%" minWidth={0}>
                                 <BarChart layout="vertical" data={stageDistribution} margin={{ top: 5, right: 20, left: 40, bottom: 5 }}>
                                     <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" horizontal={false} />
                                     <XAxis type="number" stroke="#94a3b8" fontSize={11} tickLine={false} axisLine={false} allowDecimals={false} />

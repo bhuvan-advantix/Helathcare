@@ -16,6 +16,11 @@ const inter = Inter({
 export const metadata: Metadata = {
   title: "Niraiva Health | Advanced Multi-Hospital Platform",
   description: "Seamless healthcare management for patients, doctors, and hospitals.",
+  icons: {
+    icon: "/Nrivaa Logo.jpeg",
+    shortcut: "/Nrivaa Logo.jpeg",
+    apple: "/Nrivaa Logo.jpeg",
+  },
 };
 
 export default function RootLayout({

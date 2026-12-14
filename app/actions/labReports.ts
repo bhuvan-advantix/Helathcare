@@ -606,7 +606,26 @@ export async function getLabReport(reportId: string) {
             .limit(1);
 
         if (!owner || owner.userId !== session.user.id) {
-            return { success: false, error: 'You do not have access to this report' };
+            let hasDoctorAccess = false;
+            if (session.user.role === 'doctor') {
+                const { doctors, doctorPatientRelations } = await import('@/db/schema');
+                const { and } = await import('drizzle-orm');
+                const [doc] = await db.select({ id: doctors.id }).from(doctors).where(eq(doctors.userId, session.user.id)).limit(1);
+                if (doc) {
+                    const [rel] = await db
+                        .select({ id: doctorPatientRelations.id })
+                        .from(doctorPatientRelations)
+                        .where(and(
+                            eq(doctorPatientRelations.doctorId, doc.id),
+                            eq(doctorPatientRelations.patientId, report.patientId)
+                        ))
+                        .limit(1);
+                    hasDoctorAccess = !!rel;
+                }
+            }
+            if (!hasDoctorAccess) {
+                return { success: false, error: 'You do not have access to this report' };
+            }
         }
 
         return { success: true, report };

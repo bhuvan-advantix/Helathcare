@@ -15,7 +15,7 @@ export const SESSION_ACTIVE_KEY = 'niraiva_tab_session_active';
 export default function SessionTimeoutGuard({
     onLogout,
     storageKey = 'niraiva_last_activity',
-    idleMinutes = 15,
+    idleMinutes = 300,
     warningSeconds = 60,
 }: SessionTimeoutGuardProps) {
     const [showWarning, setShowWarning] = useState(false);
@@ -60,20 +60,57 @@ export default function SessionTimeoutGuard({
         }
     };
 
-    // 1. On mount: if tab/browser was closed (sessionStorage cleared), logout immediately
+    // 1. On mount: check sessionStorage; if missing (new tab or browser reopened),
+    // ping other open tabs via BroadcastChannel. If another tab is active, stay logged in.
     useEffect(() => {
-        try {
-            const tabActive = sessionStorage.getItem(SESSION_ACTIVE_KEY);
-            if (!tabActive) {
-                triggerLogout();
-                return;
+        let timeoutId: ReturnType<typeof setTimeout> | undefined;
+        let channel: BroadcastChannel | undefined;
+
+        const markActive = () => {
+            try {
+                sessionStorage.setItem(SESSION_ACTIVE_KEY, '1');
+                const now = Date.now();
+                lastActivityRef.current = now;
+                localStorage.setItem(storageKey, String(now));
+            } catch {
+                // ignore
             }
-            const now = Date.now();
-            lastActivityRef.current = now;
-            localStorage.setItem(storageKey, String(now));
+        };
+
+        try {
+            if (typeof BroadcastChannel !== 'undefined') {
+                channel = new BroadcastChannel('niraiva_session_channel');
+                channel.onmessage = (event) => {
+                    if (event.data === 'PING_ACTIVE_SESSION') {
+                        if (sessionStorage.getItem(SESSION_ACTIVE_KEY)) {
+                            channel?.postMessage('PONG_ACTIVE_SESSION');
+                        }
+                    } else if (event.data === 'PONG_ACTIVE_SESSION') {
+                        if (timeoutId) clearTimeout(timeoutId);
+                        markActive();
+                    }
+                };
+            }
+
+            const tabActive = sessionStorage.getItem(SESSION_ACTIVE_KEY);
+            if (tabActive) {
+                markActive();
+            } else if (channel) {
+                channel.postMessage('PING_ACTIVE_SESSION');
+                timeoutId = setTimeout(() => {
+                    triggerLogout();
+                }, 250);
+            } else {
+                triggerLogout();
+            }
         } catch {
             // ignore
         }
+
+        return () => {
+            if (timeoutId) clearTimeout(timeoutId);
+            channel?.close();
+        };
     }, [storageKey, triggerLogout]);
 
     // 2. Track user activity
