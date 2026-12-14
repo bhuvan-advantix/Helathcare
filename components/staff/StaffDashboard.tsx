@@ -1238,7 +1238,6 @@ export default function StaffDashboard({ staff }: { staff: StaffData }) {
                         </div>
                     </div>
                     <div className="flex items-center gap-2">
-                        <button onClick={() => router.refresh()} className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-xl" title="Refresh"><RefreshCw className="w-4 h-4" /></button>
                         <button id="staff-logout-btn" onClick={() => setShowLogoutConfirm(true)} className="flex items-center gap-1.5 px-3 py-2 text-sm font-bold text-red-600 bg-red-50 hover:bg-red-100 border-2 border-red-200 rounded-xl">
                             <LogOut className="w-4 h-4" /><span className="hidden sm:inline">Logout</span>
                         </button>

@@ -1,13 +1,11 @@
 "use client";
 
 import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
 import {
     Sparkles,
     AlertTriangle,
     CheckCircle2,
-    ChevronDown,
-    ChevronUp,
     Stethoscope,
     Clock,
     ShieldCheck,
@@ -52,7 +50,6 @@ function getDiseaseShortName(flag: EarlyRiskFlag): string {
 }
 
 export default function AIEarlyDetectionCard({ data, patientName = "Patient", isDoctorView = false }: Props) {
-    const [isExpanded, setIsExpanded] = useState(true);
     const [selectedFlag, setSelectedFlag] = useState<EarlyRiskFlag | null>(data.detectedRisks[0] || null);
 
     const hasRisks = data.detectedRisks.length > 0;
@@ -101,22 +98,12 @@ export default function AIEarlyDetectionCard({ data, patientName = "Patient", is
                     </div>
                 </div>
 
-                <button
-                    onClick={() => setIsExpanded(!isExpanded)}
-                    className="px-3 py-1.5 rounded-xl bg-white/70 hover:bg-white border border-current/20 text-xs font-bold flex items-center gap-1 shrink-0 transition-all"
-                >
-                    {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                    {isExpanded ? 'Collapse' : 'View Report'}
-                </button>
             </div>
 
             {/* ── Main AI Card ── */}
-            <AnimatePresence>
-                {isExpanded && (
-                    <motion.div
+            <motion.div
                         initial={{ opacity: 0, height: 0 }}
                         animate={{ opacity: 1, height: 'auto' }}
-                        exit={{ opacity: 0, height: 0 }}
                         transition={{ duration: 0.25 }}
                         className="bg-white rounded-3xl border border-slate-200/80 shadow-lg overflow-hidden"
                     >
@@ -278,9 +265,7 @@ export default function AIEarlyDetectionCard({ data, patientName = "Patient", is
                                 </p>
                             </div>
                         </div>
-                    </motion.div>
-                )}
-            </AnimatePresence>
+            </motion.div>
         </div>
     );
 }

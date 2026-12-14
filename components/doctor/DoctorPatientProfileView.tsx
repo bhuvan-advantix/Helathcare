@@ -39,8 +39,6 @@ export default function DoctorPatientProfileView({
     const [timelineFilter, setTimelineFilter] = useState('All');
     const [timelineSearch, setTimelineSearch] = useState('');
     const [selectedDiagId, setSelectedDiagId] = useState<string | null>(null);
-    const [showTreatmentDetails, setShowTreatmentDetails] = useState(false);
-    const [showClinicalNotesDetails, setShowClinicalNotesDetails] = useState(false);
 
     const activeDiagnostic = (diagnostics || []).find((d: any) => d.id === selectedDiagId) || (diagnostics || [])[0] || null;
 
@@ -1654,21 +1652,13 @@ export default function DoctorPatientProfileView({
                                                     {/* Treatment Plan */}
                                                     {activeDiagnostic.treatmentPlan && (
                                                     <div className="bg-white max-h-[320px] lg:max-h-none flex-1 min-h-0 rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
-                                                        <div className="p-5 pb-3 flex items-center justify-between gap-3 shrink-0">
+                                                        <div className="p-5 pb-3 flex items-center gap-3 shrink-0">
                                                             <h4 className="text-xs font-black text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
                                                                 <Pill className="w-4 h-4 text-teal-600" />
                                                                 {activeDiagnostic.conditionStatus === 'source_transcribed' ? 'Record Note' : 'Treatment Plan'}
                                                             </h4>
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => setShowTreatmentDetails(value => !value)}
-                                                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-600 text-[10px] font-black hover:bg-emerald-100 transition-colors"
-                                                            >
-                                                                {showTreatmentDetails ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                                                                {showTreatmentDetails ? 'Close' : 'View'}
-                                                            </button>
                                                         </div>
-                                                        <div className={`diagnostic-panel-scrollbar min-h-0 flex-1 px-5 pb-5 ${showTreatmentDetails ? 'overflow-y-auto' : 'overflow-hidden'}`}>
+                                                        <div className="diagnostic-panel-scrollbar min-h-0 flex-1 overflow-y-auto px-5 pb-5">
                                                             <p className="text-xs text-slate-600 font-medium leading-relaxed whitespace-pre-wrap">
                                                                 {activeDiagnostic.treatmentPlan}
                                                             </p>
@@ -1679,21 +1669,13 @@ export default function DoctorPatientProfileView({
                                                     {/* Clinical Notes */}
                                                     {activeDiagnostic.clinicalNotes && (
                                                     <div className="bg-white max-h-[320px] lg:max-h-none flex-1 min-h-0 rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
-                                                        <div className="p-5 pb-3 flex items-center justify-between gap-3 shrink-0">
+                                                        <div className="p-5 pb-3 flex items-center gap-3 shrink-0">
                                                             <h4 className="text-xs font-black text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
                                                                 <FileText className="w-4 h-4 text-rose-500" />
                                                                 {activeDiagnostic.conditionStatus === 'source_transcribed' ? 'Source Notes' : 'Diagnostic Clinical Notes'}
                                                             </h4>
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => setShowClinicalNotesDetails(value => !value)}
-                                                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-600 text-[10px] font-black hover:bg-emerald-100 transition-colors"
-                                                            >
-                                                                {showClinicalNotesDetails ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                                                                {showClinicalNotesDetails ? 'Close' : 'View'}
-                                                            </button>
                                                         </div>
-                                                        <div className={`diagnostic-panel-scrollbar min-h-0 flex-1 px-5 pb-5 ${showClinicalNotesDetails ? 'overflow-y-auto' : 'overflow-hidden'}`}>
+                                                        <div className="diagnostic-panel-scrollbar min-h-0 flex-1 overflow-y-auto px-5 pb-5">
                                                             <p className="text-xs text-slate-600 font-medium leading-relaxed whitespace-pre-wrap">
                                                                 {activeDiagnostic.clinicalNotes}
                                                             </p>

@@ -468,7 +468,7 @@ function evaluateStatusFromRange(value: string | null, referenceRange?: string |
 const HealthMetricCard = ({ title, value, unit, status, date, referenceRange, historyPoints, zeroOnly = false, showZeroWhenMissing = false }: { title: string, value: string | null, unit: string, status?: string, date?: string | null, referenceRange?: string | null, historyPoints?: number[], zeroOnly?: boolean, showZeroWhenMissing?: boolean }) => {
     if (zeroOnly) {
         return (
-            <div className="rounded-2xl p-5 border shadow-sm h-[185px] bg-slate-50 border-slate-200/80 flex items-center justify-center">
+            <div className="rounded-2xl p-5 border shadow-sm min-h-[185px] h-full bg-slate-50 border-slate-200/80 flex items-center justify-center">
                 <span className="text-3xl font-bold leading-none text-slate-400">0</span>
             </div>
         );
@@ -498,6 +498,7 @@ const HealthMetricCard = ({ title, value, unit, status, date, referenceRange, hi
 
     const missingZeroValue = showZeroWhenMissing && !value;
     const finalValue = missingZeroValue ? '0' : cleanValue(value);
+    const isNumericValue = Boolean(finalValue && /^(?:\d+(?:\.\d+)?)(?:\s*\/\s*\d+(?:\.\d+)?)?$/.test(finalValue));
 
     const displayStatus = missingZeroValue ? '' : finalValue ? evaluateStatusFromRange(finalValue, referenceRange, status) : 'unknown';
     const s = displayStatus.toLowerCase();
@@ -543,10 +544,10 @@ const HealthMetricCard = ({ title, value, unit, status, date, referenceRange, hi
     }
 
     return (
-        <div className={`group rounded-2xl p-5 border shadow-sm transition-all duration-300 cursor-pointer flex flex-col justify-between h-[185px] relative overflow-hidden ${finalValue ? 'bg-white border-slate-100 hover:shadow-lg hover:border-teal-200 hover:-translate-y-1' : 'bg-slate-50 border-slate-200/80 hover:border-slate-300'}`}>
+        <div className={`group rounded-2xl p-5 border shadow-sm transition-all duration-300 cursor-pointer flex flex-col min-h-[185px] h-full relative overflow-hidden ${finalValue ? 'bg-white border-slate-100 hover:shadow-lg hover:border-teal-200 hover:-translate-y-1' : 'bg-slate-50 border-slate-200/80 hover:border-slate-300'}`}>
             {/* Top row: Title and Status badge */}
             <div className="flex justify-between items-start relative z-10">
-                <h3 className="text-[15px] font-semibold text-slate-900 leading-tight pr-2 group-hover:text-teal-700 transition-colors">{title}</h3>
+                <h3 className="min-h-[2.25rem] line-clamp-2 text-[15px] font-semibold text-slate-900 leading-tight pr-2 group-hover:text-teal-700 transition-colors">{title}</h3>
                 {finalValue && !missingZeroValue && (
                     <span className={`shrink-0 px-2 py-0.5 rounded-full text-[10px] font-medium tracking-wide ring-1 ring-inset ${badgeStyle}`}>
                         {badgeText}
@@ -555,14 +556,17 @@ const HealthMetricCard = ({ title, value, unit, status, date, referenceRange, hi
             </div>
 
             {/* Value, Unit and Sparkline */}
-            <div className="flex items-end justify-between mt-auto mt-2">
-                <div className="flex items-baseline gap-1">
+            <div className="flex items-start justify-between gap-2 mt-2 min-h-[3.75rem]">
+                <div className={`min-w-0 ${isNumericValue ? 'flex items-baseline gap-1' : 'flex items-start gap-1'}`}>
                     {finalValue ? (
                         <>
-                            <span className={`text-3xl font-bold leading-none ${isWarningOrHigh ? 'text-red-600' : isUnknown ? 'text-slate-700' : 'text-emerald-600'}`}>
+                            <span
+                                title={isNumericValue ? undefined : finalValue}
+                                className={`${isNumericValue ? 'text-3xl font-bold leading-none' : 'text-lg font-semibold leading-snug line-clamp-3'} ${isWarningOrHigh ? 'text-red-600' : isUnknown ? 'text-slate-700' : 'text-emerald-600'}`}
+                            >
                                 {finalValue}
                             </span>
-                            <span className="text-[11px] font-medium text-slate-500 pb-0.5">{unit}</span>
+                            {unit && <span className="shrink-0 text-[11px] font-medium text-slate-500 pb-0.5">{unit}</span>}
                         </>
                     ) : (
                         <span className="text-3xl font-bold leading-none text-slate-400">-</span>
@@ -599,25 +603,28 @@ const HealthMetricCard = ({ title, value, unit, status, date, referenceRange, hi
                 )}
             </div>
 
-            {/* Trend Indicator */}
-            <div className="mt-1">
-                {finalValue ? (
-                    <div className={`text-[11px] font-medium flex items-center gap-1 ${trendStyle}`}>
-                        <span>{trendArrow}</span>
-                        <span className="truncate">{trendText}</span>
-                    </div>
-                ) : (
-                    <div className="text-[11px] font-medium text-slate-400">Upload a lab report</div>
-                )}
-            </div>
+            {/* Footer: baseline status and date stay pinned to the bottom */}
+            <div className="mt-auto pt-2">
+                {/* Trend Indicator */}
+                <div>
+                    {finalValue ? (
+                        <div className={`text-[11px] font-medium flex items-center gap-1 ${trendStyle}`}>
+                            <span>{trendArrow}</span>
+                            <span className="truncate">{trendText}</span>
+                        </div>
+                    ) : (
+                        <div className="text-[11px] font-medium text-slate-400">Upload a lab report</div>
+                    )}
+                </div>
 
-            {/* Date and Action Link */}
-            <div className="mt-2 flex items-center justify-between relative z-10">
-                <p className="text-[10px] text-slate-400">
-                    {finalValue ? `Last updated: ${formatDate(date ?? null)}` : ' '}
-                </p>
-                <div className="text-[10px] font-bold text-teal-600 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity duration-300">
-                    View <ArrowUpRight className="w-3 h-3" />
+                {/* Date and Action Link */}
+                <div className="mt-2 flex items-center justify-between relative z-10">
+                    <p className="text-[10px] text-slate-400">
+                        {finalValue ? `Last updated: ${formatDate(date ?? null)}` : ' '}
+                    </p>
+                    <div className="text-[10px] font-bold text-teal-600 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity duration-300">
+                        View <ArrowUpRight className="w-3 h-3" />
+                    </div>
                 </div>
             </div>
 
@@ -1304,12 +1311,7 @@ const AddMedicationModal = ({ patientId, onClose, initialData }: { patientId: st
                             disabled={isLoading}
                             className="flex-1 px-6 py-3.5 bg-teal-600 text-white font-bold rounded-xl hover:bg-teal-700 transition-all shadow-lg shadow-teal-200 disabled:opacity-70 disabled:cursor-not-allowed flex justify-center items-center gap-2"
                         >
-                            {isLoading ? <span className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : (
-                                <>
-                                    <Plus className="w-5 h-5" />
-                                    {initialData ? "Save Details" : "Add Medicine"}
-                                </>
-                            )}
+                            {isLoading ? <span className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : "Save Details"}
                         </button>
                     </div>
                 </form>
@@ -1794,7 +1796,7 @@ export default function PatientDashboard({ data }: DashboardProps) {
                                             <ArrowUpRight className="w-4 h-4" />
                                         </Link>
                                     </div>
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-8 items-stretch">
                                         {finalCards.map(card => {
                                             const metricCard = (
                                                 <HealthMetricCard

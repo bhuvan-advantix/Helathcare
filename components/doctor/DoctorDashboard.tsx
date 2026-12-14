@@ -107,16 +107,6 @@ function classifyRisk(conditions: string | null | undefined): RiskLevel {
     return "Low risk";
 }
 
-function matchesPatientQuery(p: PatientRecord, q: string): boolean {
-    if (!q) return true;
-    return Boolean(
-        p.name?.toLowerCase().includes(q) ||
-        p.chronicConditions?.toLowerCase().includes(q) ||
-        p.customId?.toLowerCase().includes(q) ||
-        classifyRisk(p.chronicConditions).toLowerCase().includes(q)
-    );
-}
-
 function getConditionCategory(conditions: string | null | undefined): string {
     if (!conditions) return "Surveillance";
     const c = conditions.toLowerCase();
@@ -472,14 +462,11 @@ export default function DoctorDashboard({ user, initialData }: Props) {
         if (filter === "high") list = list.filter(p => classifyRisk(p.chronicConditions) === "High risk");
         if (filter === "moderate") list = list.filter(p => classifyRisk(p.chronicConditions) === "Moderate");
         if (filter === "low") list = list.filter(p => classifyRisk(p.chronicConditions) === "Low risk");
-        if (searchQuery.trim()) {
-            list = list.filter(p => matchesPatientQuery(p, searchQuery.toLowerCase()));
-        }
         return [...list].sort((a, b) => {
             const order: Record<RiskLevel, number> = { "High risk": 0, "Moderate": 1, "Low risk": 2 };
             return order[classifyRisk(a.chronicConditions)] - order[classifyRisk(b.chronicConditions)];
         });
-    }, [patients, filter, searchQuery]);
+    }, [patients, filter]);
 
     // Inline results come from the universal server-side patient search.
     const searchResults = universalResults;
