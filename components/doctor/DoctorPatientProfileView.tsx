@@ -415,11 +415,11 @@ export default function DoctorPatientProfileView({
                 {/* ── Sub-Navigation Tabs (Compact Sleek Segmented Control) ── */}
 
                 <div className="flex justify-center my-1 sm:my-2">
-                    <div className="bg-slate-100/90 p-1.5 rounded-2xl border border-slate-200/80 shadow-sm flex items-center justify-center gap-1 sm:gap-2 max-w-full overflow-x-auto no-scrollbar">
+                    <div className="bg-slate-100/90 p-1.5 rounded-2xl border border-slate-200/80 shadow-sm flex flex-nowrap items-center justify-start sm:justify-center gap-1 sm:gap-2 max-w-full overflow-x-auto no-scrollbar">
                         <button
                             type="button"
                             onClick={() => setActiveTab('profile')}
-                            className={`flex items-center gap-2 px-3.5 sm:px-5 py-2.5 rounded-xl font-black text-xs sm:text-sm transition-all duration-200 whitespace-nowrap ${
+                            className={`flex shrink-0 items-center gap-2 px-3.5 sm:px-5 py-2.5 rounded-xl font-black text-xs sm:text-sm transition-all duration-200 whitespace-nowrap ${
                                 activeTab === 'profile'
                                     ? 'bg-teal-600 text-white shadow-md shadow-teal-500/20'
                                     : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
@@ -432,7 +432,7 @@ export default function DoctorPatientProfileView({
                         <button
                             type="button"
                             onClick={() => setActiveTab('timeline')}
-                            className={`flex items-center gap-2 px-3.5 sm:px-5 py-2.5 rounded-xl font-black text-xs sm:text-sm transition-all duration-200 whitespace-nowrap ${
+                            className={`flex shrink-0 items-center gap-2 px-3.5 sm:px-5 py-2.5 rounded-xl font-black text-xs sm:text-sm transition-all duration-200 whitespace-nowrap ${
                                 activeTab === 'timeline'
                                     ? 'bg-teal-600 text-white shadow-md shadow-teal-500/20'
                                     : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
@@ -452,7 +452,7 @@ export default function DoctorPatientProfileView({
                         <button
                             type="button"
                             onClick={() => setActiveTab('diagnostic')}
-                            className={`flex items-center gap-2 px-3.5 sm:px-5 py-2.5 rounded-xl font-black text-xs sm:text-sm transition-all duration-200 whitespace-nowrap ${
+                            className={`flex shrink-0 items-center gap-2 px-3.5 sm:px-5 py-2.5 rounded-xl font-black text-xs sm:text-sm transition-all duration-200 whitespace-nowrap ${
                                 activeTab === 'diagnostic'
                                     ? 'bg-teal-600 text-white shadow-md shadow-teal-500/20'
                                     : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
@@ -1390,12 +1390,12 @@ export default function DoctorPatientProfileView({
                                     className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 bg-slate-50 text-sm font-medium"
                                 />
                             </div>
-                            <div className="flex gap-2 overflow-x-auto w-full md:w-auto">
+                            <div className="flex flex-nowrap gap-2 overflow-x-auto w-full md:w-auto">
                                 {['All', 'Appointment', 'Test', 'Medication'].map((type) => (
                                     <button
                                         key={type}
                                         onClick={() => setTimelineFilter(type)}
-                                        className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
+                                        className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
                                             timelineFilter === type
                                                 ? 'bg-teal-600 text-white shadow-sm'
                                                 : 'bg-slate-50 text-slate-600 border border-slate-200 hover:bg-slate-100'
