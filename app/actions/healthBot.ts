@@ -3,6 +3,7 @@
 import { db } from '@/db';
 import { labReports, patients, users } from '@/db/schema';
 import { eq, desc } from 'drizzle-orm';
+import { generateGeminiText } from '@/lib/gemini';
 
 export async function getPatientContext(userId: string) {
 
@@ -61,7 +62,7 @@ export async function getPatientContext(userId: string) {
 
 export async function chatWithHealthBot(message: string, context: string) {
     try {
-        const apiKey = process.env.MISTRAL_API_KEY;
+        const apiKey = process.env.GEMINI_API_KEY;
         if (!apiKey) return { error: "AI Service Unavailable" };
 
         const systemPrompt = `
@@ -85,30 +86,8 @@ export async function chatWithHealthBot(message: string, context: string) {
         User Question: "${message}"
         `;
 
-        const response = await fetch('https://api.mistral.ai/v1/chat/completions', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${apiKey}`
-            },
-            body: JSON.stringify({
-                model: "mistral-small-latest",
-                messages: [
-                    { role: "system", content: "You are a helpful medical assistant. You DO NOT prescribe medication." },
-                    { role: "user", content: systemPrompt }
-                ],
-                temperature: 0.3,
-            })
-        });
-
-        if (!response.ok) {
-        const errText = await response.text();
-        console.error("AI API error:", response.status, errText);
-        throw new Error("AI API Failed");
-        }
-
-        const data = await response.json();
-        return { reply: data.choices[0].message.content };
+        const reply = await generateGeminiText(systemPrompt, 0.3);
+        return { reply };
 
     } catch (error) {
         console.error("Bot Error:", error);

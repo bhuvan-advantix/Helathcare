@@ -28,11 +28,20 @@ import { useRouter } from 'next/navigation';
 
 // Parameters to EXCLUDE from all views (not clinically tracked)
 const EXCLUDED_PARAMS = ['weight', 'height'];
-// The 4 key parameters to display
-const KEY_PARAMS = ['glucose', 'cholesterol', 'pressure', 'hba1c'];
+const CHART_COLORS = ['#ec4899', '#10b981', '#f43f5e', '#8b5cf6', '#0ea5e9', '#f59e0b', '#14b8a6', '#a855f7'];
 
 const isExcluded = (paramName: string) =>
     EXCLUDED_PARAMS.some(ex => paramName.toLowerCase().includes(ex));
+
+const getMetricKey = (parameterName: string) =>
+    `metric_${parameterName.toLowerCase().trim().replace(/[^a-z0-9]+/g, '_')}`;
+
+const parseNumericValue = (value: unknown) => {
+    const match = String(value ?? '').match(/-?\d+(?:\.\d+)?/);
+    if (!match) return null;
+    const numericValue = Number(match[0]);
+    return Number.isFinite(numericValue) ? numericValue : null;
+};
 
 export default function HealthParameters({ history, analyses }: { history: any[], analyses: Record<string, string> }) {
     const [analyzingIds, setAnalyzingIds] = useState<Record<string, boolean>>({});
@@ -49,42 +58,68 @@ export default function HealthParameters({ history, analyses }: { history: any[]
     const groupedHistory = useMemo(() => {
         const groups: Record<string, any[]> = {};
         filteredHistory.forEach(record => {
-            // Normalise to just YYYY-MM-DD, stripping any time component
-            const calendarDate = (record.testDate || '').toString().slice(0, 10);
+            // Normalise to YYYY-MM-DD, while keeping undated report values visible.
+            const rawDate = (record.testDate || '').toString().slice(0, 10);
+            const calendarDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) && !isNaN(new Date(rawDate).getTime())
+                ? rawDate
+                : 'undated';
             if (!groups[calendarDate]) groups[calendarDate] = [];
             groups[calendarDate].push(record);
         });
 
         return Object.entries(groups)
             .map(([date, records]) => {
-                const dateObj = new Date(date);
-                const day = dateObj.getDate();
-                const month = dateObj.toLocaleDateString('en-US', { month: 'short' });
-                const year = dateObj.getFullYear().toString().slice(-2);
+                const dateObj = date === 'undated' ? null : new Date(date);
+                const day = dateObj?.getDate();
+                const month = dateObj?.toLocaleDateString('en-US', { month: 'short' });
+                const year = dateObj?.getFullYear().toString().slice(-2);
 
                 return {
                     date,
-                    fullDate: dateObj.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }),
-                    shortDate: `${day} ${month} '${year}`,
+                    fullDate: dateObj
+                        ? dateObj.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
+                        : 'Date not recorded',
+                    shortDate: dateObj ? `${day} ${month} '${year}` : 'Date not recorded',
                     records,
                     labReportId: records[0]?.labReportId
                 };
             })
-            .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+            .sort((a, b) => {
+                if (a.date === 'undated') return 1;
+                if (b.date === 'undated') return -1;
+                return new Date(b.date).getTime() - new Date(a.date).getTime();
+            });
     }, [filteredHistory]);
 
-    // Prepare Chart Data
+    // Build chart series from the parameters present in the patient's records.
+    const chartSeries = useMemo(() => {
+        const series = new Map<string, { key: string; name: string; unit: string; color: string }>();
+
+        filteredHistory.forEach(record => {
+            const name = String(record.parameterName || '').trim();
+            if (!name || parseNumericValue(record.value) === null) return;
+
+            const key = getMetricKey(name);
+            if (!series.has(key)) {
+                series.set(key, {
+                    key,
+                    name,
+                    unit: record.unit || '',
+                    color: CHART_COLORS[series.size % CHART_COLORS.length],
+                });
+            }
+        });
+
+        return Array.from(series.values());
+    }, [filteredHistory]);
+
+    // Prepare chart data from the same report-backed history.
     const chartData = useMemo(() => {
         return [...groupedHistory].reverse().map(group => {
             const dataPoint: any = { date: group.shortDate };
             group.records.forEach(r => {
-                const val = parseFloat(r.value.replace(/[^0-9.]/g, ''));
-                if (!isNaN(val)) {
-                    if (r.parameterName.includes('Glucose')) dataPoint.glucose = val;
-                    if (r.parameterName.includes('Pressure')) dataPoint.bp = val;
-                    if (r.parameterName.includes('HbA1c')) dataPoint.hba1c = val;
-                    if (r.parameterName.includes('Cholesterol')) dataPoint.cholesterol = val;
-                }
+                const value = parseNumericValue(r.value);
+                if (value !== null) dataPoint[getMetricKey(r.parameterName)] = value;
             });
             return dataPoint;
         });
@@ -244,32 +279,31 @@ export default function HealthParameters({ history, analyses }: { history: any[]
                                 }}
                             />
 
-                            <Bar dataKey="glucose" name="Blood Glucose (mg/dL)" fill="#ec4899" radius={[6, 6, 0, 0]} animationDuration={1500} maxBarSize={40} />
-                            <Bar dataKey="bp" name="Blood Pressure (mmHg)" fill="#10b981" radius={[6, 6, 0, 0]} animationDuration={1500} maxBarSize={40} />
-                            <Bar dataKey="cholesterol" name="Cholesterol (mg/dL)" fill="#f43f5e" radius={[6, 6, 0, 0]} animationDuration={1500} maxBarSize={40} />
-                            <Bar dataKey="hba1c" name="HbA1c (%)" fill="#8b5cf6" radius={[6, 6, 0, 0]} animationDuration={1500} maxBarSize={40} />
+                            {chartSeries.map(series => (
+                                <Bar
+                                    key={series.key}
+                                    dataKey={series.key}
+                                    name={`${series.name}${series.unit ? ` (${series.unit})` : ''}`}
+                                    fill={series.color}
+                                    radius={[6, 6, 0, 0]}
+                                    animationDuration={1500}
+                                    maxBarSize={40}
+                                />
+                            ))}
                         </BarChart>
                     </ResponsiveContainer>
                 </div>
 
-                {/* Custom Mobile Legend - 2x2 Grid */}
+                {/* Custom Mobile Legend - derived from the uploaded report data */}
                 <div className="grid grid-cols-2 gap-2 mt-3 sm:hidden">
-                    <div className="flex items-center gap-1.5">
-                        <div className="w-2.5 h-2.5 rounded-full bg-pink-500 flex-shrink-0"></div>
-                        <span className="text-[9px] font-semibold text-slate-700">Blood Glucose (mg/dL)</span>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                        <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 flex-shrink-0"></div>
-                        <span className="text-[9px] font-semibold text-slate-700">Blood Pressure (mmHg)</span>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                        <div className="w-2.5 h-2.5 rounded-full bg-rose-500 flex-shrink-0"></div>
-                        <span className="text-[9px] font-semibold text-slate-700">Cholesterol (mg/dL)</span>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                        <div className="w-2.5 h-2.5 rounded-full bg-purple-500 flex-shrink-0"></div>
-                        <span className="text-[9px] font-semibold text-slate-700">HbA1c (%)</span>
-                    </div>
+                    {chartSeries.map(series => (
+                        <div key={series.key} className="flex items-center gap-1.5">
+                            <div className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: series.color }}></div>
+                            <span className="text-[9px] font-semibold text-slate-700 truncate">
+                                {series.name}{series.unit ? ` (${series.unit})` : ''}
+                            </span>
+                        </div>
+                    ))}
                 </div>
 
             </motion.div>

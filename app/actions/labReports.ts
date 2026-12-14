@@ -9,6 +9,7 @@ import { LlamaParse } from "llama-parse";
 import { revalidatePath } from 'next/cache';
 import { uploadPdfToCloudinary, deletePdfFromCloudinary, extractPublicIdFromUrl } from '@/lib/cloudinary';
 import { v2 as cloudinary } from 'cloudinary';
+import { generateGeminiText } from '@/lib/gemini';
 
 // Ensure Cloudinary is configured
 cloudinary.config({
@@ -41,10 +42,10 @@ async function extractLabDataWithAI(buffer: Buffer): Promise<{
     testResults: TestResult[];
 }> {
     const llamaKey = process.env.LLAMA_PARSE_API_KEY;
-    const mistralKey = process.env.MISTRAL_API_KEY;
+    const geminiKey = process.env.GEMINI_API_KEY;
 
-    if (!llamaKey || !mistralKey) {
-        throw new Error("Missing API Keys for LlamaParse or Mistral AI");
+    if (!llamaKey || !geminiKey) {
+        throw new Error("Missing API Keys for LlamaParse or Gemini AI");
     }
 
     console.log("Starting LlamaParse extraction...");
@@ -62,7 +63,7 @@ async function extractLabDataWithAI(buffer: Buffer): Promise<{
         const rawMarkdown = result.markdown;
 
         console.log("LlamaParse complete. Length:", rawMarkdown.length);
-        console.log("Sending to Mistral AI for structuring...");
+        console.log("Sending to Gemini for structuring...");
 
         // 2. Mistral AI Structuring
         const prompt = `
@@ -116,29 +117,9 @@ async function extractLabDataWithAI(buffer: Buffer): Promise<{
             }
         `;
 
-        const response = await fetch('https://api.mistral.ai/v1/chat/completions', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${mistralKey}`
-            },
-            body: JSON.stringify({
-                model: "mistral-small-latest",
-                messages: [{ role: "user", content: prompt }],
-                temperature: 0.1,
-                response_format: { type: "json_object" }
-            })
-        });
+        const content = await generateGeminiText(prompt, 0.1);
 
-        if (!response.ok) {
-            const err = await response.text();
-            throw new Error(`Mistral API Error: ${err}`);
-        }
-
-        const data = await response.json();
-        const content = data.choices[0].message.content;
-
-        console.log("Mistral AI response received.");
+        console.log("Gemini response received.");
 
         let parsedData;
         try {
@@ -683,7 +664,7 @@ export async function analyzeTestResult(
     referenceRange: string | undefined
 ) {
     try {
-        const apiKey = process.env.MISTRAL_API_KEY;
+        const apiKey = process.env.GEMINI_API_KEY;
         if (!apiKey) {
             return {
                 success: false,
@@ -738,26 +719,7 @@ export async function analyzeTestResult(
         - Return ONLY the HTML structure above with the content filled in. Do not wrap in markdown blocks.
         `;
 
-        const response = await fetch('https://api.mistral.ai/v1/chat/completions', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${apiKey}`
-            },
-            body: JSON.stringify({
-                model: "mistral-small-latest",
-                messages: [{ role: "user", content: prompt }],
-                temperature: 0.3,
-            })
-        });
-
-        if (!response.ok) {
-            console.error("Mistral API Error Status:", response.status);
-            return { success: false, error: "AI service currently unavailable." };
-        }
-
-        const data = await response.json();
-        let text = data.choices[0].message.content;
+        let text = await generateGeminiText(prompt, 0.3);
 
         // Cleanup markdown code blocks if Mistral sends them
         text = text.replace(/```html/g, '').replace(/```/g, '').trim();
@@ -812,10 +774,83 @@ export async function getHealthHistory(userId: string) {
             return { success: false, error: 'Patient profile not found' };
         }
 
-        // Fetch ALL health parameters for this patient, sorted by date
-        const history = await db.select().from(healthParameters)
+        // Fetch saved health parameters for this patient, sorted by date.
+        const savedHistory = await db.select().from(healthParameters)
             .where(eq(healthParameters.patientId, patient.id))
             .orderBy(healthParameters.testDate);
+
+        // Also include every test extracted from the patient's uploaded reports.
+        // The health_parameters table intentionally stores only a few key metrics,
+        // so relying on it alone hides blood-count and other report-specific tests.
+        const reportRows = await db.select({
+            id: labReports.id,
+            reportDate: labReports.reportDate,
+            uploadedAt: labReports.uploadedAt,
+            extractedData: labReports.extractedData,
+        }).from(labReports).where(eq(labReports.patientId, patient.id));
+
+        const canonicalName = (name: string) => {
+            const normalized = name.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+            if (/(blood glucose|fasting blood sugar|random blood sugar|glucose|^fbs$|^rbs$)/.test(normalized)) return 'blood glucose';
+            if (/(blood pressure|^bp$|systolic|diastolic)/.test(normalized)) return 'blood pressure';
+            if (/(hba1c|hemoglobin a1c|glycated hemoglobin|^a1c$)/.test(normalized)) return 'hba1c';
+            if (/(total cholesterol|serum cholesterol|^cholesterol$)/.test(normalized)) return 'total cholesterol';
+            return normalized;
+        };
+
+        const reportHistory = reportRows.flatMap(report => {
+            let parsed: any = report.extractedData;
+            if (typeof parsed === 'string') {
+                try {
+                    parsed = JSON.parse(parsed);
+                } catch {
+                    parsed = null;
+                }
+            }
+
+            const categories = Array.isArray(parsed)
+                ? parsed
+                : Array.isArray(parsed?.results)
+                    ? parsed.results
+                    : Array.isArray(parsed?.testResults)
+                        ? parsed.testResults
+                        : [];
+            const testDate = report.reportDate || report.uploadedAt?.toISOString() || '';
+
+            return categories.flatMap((category: any) =>
+                Array.isArray(category?.tests)
+                    ? category.tests
+                        .filter((test: any) => test?.name && test?.value !== undefined && test?.value !== null)
+                        .map((test: any, index: number) => ({
+                            id: `report-${report.id}-${index}`,
+                            patientId: patient.id,
+                            labReportId: report.id,
+                            parameterName: String(test.name).trim(),
+                            value: String(test.value).trim(),
+                            unit: test.unit ? String(test.unit) : null,
+                            referenceRange: test.referenceRange ? String(test.referenceRange) : null,
+                            status: test.status ? String(test.status) : null,
+                            testDate,
+                            createdAt: report.uploadedAt,
+                        }))
+                    : []
+            );
+        });
+
+        const mergedHistory = [...savedHistory];
+        const existingKeys = new Set(savedHistory.map(item =>
+            `${item.labReportId || ''}|${canonicalName(item.parameterName)}|${item.value.trim()}`
+        ));
+
+        for (const reportItem of reportHistory) {
+            const key = `${reportItem.labReportId || ''}|${canonicalName(reportItem.parameterName)}|${reportItem.value}`;
+            if (!existingKeys.has(key)) {
+                mergedHistory.push(reportItem as typeof savedHistory[number]);
+                existingKeys.add(key);
+            }
+        }
+
+        mergedHistory.sort((a, b) => new Date(a.testDate || 0).getTime() - new Date(b.testDate || 0).getTime());
 
         // Fetch analyses linked to lab reports
         const reports = await db.select({
@@ -828,7 +863,7 @@ export async function getHealthHistory(userId: string) {
             if (r.analysis) analyses[r.id] = r.analysis;
         });
 
-        return { success: true, history, analyses };
+        return { success: true, history: mergedHistory, analyses };
     } catch (error) {
         console.error('Fetch history error:', error);
         return { success: false, error: 'Failed to fetch health history' };
@@ -877,12 +912,12 @@ export async function generateLabAnalysis(labReportId: string) {
 
         let analysis = "";
 
-        // 4. Try Mistral AI
+        // 4. Try Gemini AI
         try {
-            const mistralKey = process.env.MISTRAL_API_KEY;
-            console.log('[generateLabAnalysis] Mistral API Key present:', !!mistralKey);
+            const geminiKey = process.env.GEMINI_API_KEY;
+            console.log('[generateLabAnalysis] Gemini API Key present:', !!geminiKey);
 
-            if (mistralKey) {
+            if (geminiKey) {
                 const prompt = `
                     You are a medical assistant. Analyze these lab results and provide a summary report.
                     Current Results (${report.reportDate}): ${JSON.stringify(currentParams.map(p => ({ name: p.parameterName, value: p.value, unit: p.unit, status: p.status })))}
@@ -928,35 +963,17 @@ export async function generateLabAnalysis(labReportId: string) {
                     Keep it concise, actionable, and encouraging. Return ONLY the HTML.
                 `;
 
-                console.log('[generateLabAnalysis] Calling Mistral API...');
-                const response = await fetch('https://api.mistral.ai/v1/chat/completions', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${mistralKey}` },
-                    body: JSON.stringify({
-                        model: "mistral-small-latest",
-                        messages: [{ role: "user", content: prompt }],
-                        temperature: 0.2
-                    })
-                });
-
-                console.log('[generateLabAnalysis] Mistral API response status:', response.status);
-
-                if (response.ok) {
-                    const data = await response.json();
-                    let content = data.choices?.[0]?.message?.content || "";
-                    content = content.replace(/```html/g, '').replace(/```/g, '').trim();
-                    if (content.startsWith('<div')) {
-                        analysis = content;
-                        console.log('[generateLabAnalysis] Successfully generated AI analysis');
-                    } else {
-                        console.warn('[generateLabAnalysis] AI response did not start with <div, using fallback');
-                    }
+                console.log('[generateLabAnalysis] Calling Gemini API...');
+                let content = await generateGeminiText(prompt, 0.2);
+                content = content.replace(/```html/g, '').replace(/```/g, '').trim();
+                if (content.startsWith('<div')) {
+                    analysis = content;
+                    console.log('[generateLabAnalysis] Successfully generated AI analysis');
                 } else {
-                    const errorText = await response.text();
-                    console.error('[generateLabAnalysis] Mistral API error:', response.status, errorText);
+                    console.warn('[generateLabAnalysis] Gemini response did not start with <div, using fallback');
                 }
             } else {
-                console.error('[generateLabAnalysis] Mistral API key not found in environment');
+                console.error('[generateLabAnalysis] Gemini API key not found in environment');
             }
         } catch (aiError) {
             console.error('[generateLabAnalysis] AI Generation exception:', aiError);

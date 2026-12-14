@@ -1748,7 +1748,7 @@ export default function PatientDashboard({ data }: DashboardProps) {
                                     referenceRange: latest?.referenceRange,
                                     date: latest?.date || null,
                                     historyPoints: datedNumericPoints.length >= 2 ? datedNumericPoints : undefined,
-                                    showZeroWhenMissing: slot.title === 'Blood Glucose' && !latest,
+                                    showZeroWhenMissing: ['Blood Pressure', 'Blood Glucose'].includes(slot.title) && !latest,
                                 };
                             });
 
