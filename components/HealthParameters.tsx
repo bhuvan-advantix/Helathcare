@@ -2,16 +2,15 @@
 
 import { useState, useMemo } from 'react';
 import {
-    LineChart,
-    Line,
     BarChart,
     Bar,
+    LineChart,
+    Line,
     XAxis,
     YAxis,
     CartesianGrid,
     Tooltip,
     ResponsiveContainer,
-    Legend
 } from 'recharts';
 import {
     Activity,
@@ -47,6 +46,7 @@ export default function HealthParameters({ history, analyses }: { history: any[]
     const [analyzingIds, setAnalyzingIds] = useState<Record<string, boolean>>({});
     const [localAnalyses, setLocalAnalyses] = useState<Record<string, string>>({});
     const [visibleAnalyses, setVisibleAnalyses] = useState<Record<string, boolean>>({});
+    const [selectedMetricKey, setSelectedMetricKey] = useState('');
     const router = useRouter();
 
     // Filter out Weight and Height globally
@@ -116,7 +116,7 @@ export default function HealthParameters({ history, analyses }: { history: any[]
     // Prepare chart data from the same report-backed history.
     const chartData = useMemo(() => {
         return [...groupedHistory].reverse().map(group => {
-            const dataPoint: any = { date: group.shortDate };
+            const dataPoint: any = { date: group.date === 'undated' ? 'Unknown date' : group.shortDate };
             group.records.forEach(r => {
                 const value = parseNumericValue(r.value);
                 if (value !== null) dataPoint[getMetricKey(r.parameterName)] = value;
@@ -124,6 +124,15 @@ export default function HealthParameters({ history, analyses }: { history: any[]
             return dataPoint;
         });
     }, [groupedHistory]);
+
+    const activeMetric = useMemo(() => {
+        return chartSeries.find(series => series.key === selectedMetricKey) || chartSeries[0];
+    }, [chartSeries, selectedMetricKey]);
+
+    const activeChartData = useMemo(() => {
+        if (!activeMetric) return [];
+        return chartData.filter(point => typeof point[activeMetric.key] === 'number');
+    }, [activeMetric, chartData]);
 
     const handleGenerateAnalysis = async (date: string, parameters: any[], patientId: string) => {
         if (!date || !parameters || parameters.length === 0) {
@@ -215,30 +224,59 @@ export default function HealthParameters({ history, analyses }: { history: any[]
                 <p className="text-xs sm:text-sm text-slate-500 mt-1">Track and analyze your health metrics over time</p>
             </div>
 
-            {/* Visual Progress Bar Chart */}
+            {/* Single-metric trend chart: each parameter keeps its own unit and scale. */}
             <motion.div
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
                 className="bg-white rounded-2xl p-4 sm:p-6 border border-slate-100 shadow-sm"
             >
-                <h3 className="text-base sm:text-lg md:text-xl font-bold text-slate-900 mb-3 sm:mb-4 md:mb-6">Health Trends Overview</h3>
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-4 sm:mb-6">
+                    <div>
+                        <h3 className="text-base sm:text-lg md:text-xl font-bold text-slate-900">Health Trends Overview</h3>
+                        <p className="text-xs text-slate-500 mt-1">View one parameter at a time for a clearer trend.</p>
+                    </div>
+                    {chartSeries.length > 0 && (
+                        <label className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-600">
+                            <span className="sr-only">Select health parameter</span>
+                            <select
+                                value={activeMetric?.key || ''}
+                                onChange={(event) => setSelectedMetricKey(event.target.value)}
+                                className="w-full sm:w-auto min-w-[190px] rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 outline-none transition focus:border-teal-500 focus:ring-2 focus:ring-teal-100"
+                            >
+                                {chartSeries.map(series => (
+                                    <option key={series.key} value={series.key}>
+                                        {series.name}{series.unit ? ` (${series.unit})` : ''}
+                                    </option>
+                                ))}
+                            </select>
+                        </label>
+                    )}
+                </div>
 
-                <div className="h-[280px] sm:h-[350px] md:h-[450px] w-full">
+                {activeMetric && (
+                    <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-700">
+                        <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: activeMetric.color }} />
+                        {activeMetric.name}{activeMetric.unit ? ` (${activeMetric.unit})` : ''}
+                    </div>
+                )}
+
+                <div className="h-[280px] sm:h-[350px] md:h-[400px] w-full">
                     <ResponsiveContainer width="100%" height="100%">
                         <BarChart
-                            data={chartData}
-                            margin={{ top: 10, right: 10, left: 0, bottom: 10 }}
+                            data={activeChartData}
+                            margin={{ top: 10, right: 15, left: 0, bottom: 10 }}
                         >
                             <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
                             <XAxis
                                 dataKey="date"
                                 tick={{ fill: '#64748b', fontSize: 9, fontWeight: 600 }}
                                 height={45}
-                                interval={0}
+                                interval="preserveStartEnd"
                             />
                             <YAxis
                                 tick={{ fill: '#64748b', fontSize: 9, fontWeight: 600 }}
                                 width={35}
+                                domain={['auto', 'auto']}
                             />
                             <Tooltip
                                 contentStyle={{
@@ -251,61 +289,24 @@ export default function HealthParameters({ history, analyses }: { history: any[]
                                 }}
                                 cursor={{ fill: 'rgba(148, 163, 184, 0.1)' }}
                                 labelStyle={{ fontWeight: 700, marginBottom: '6px', color: '#1e293b', fontSize: '11px' }}
+                                formatter={(value: number | undefined) => [
+                                    `${value ?? '—'}${activeMetric?.unit ? ` ${activeMetric.unit}` : ''}`,
+                                    activeMetric?.name || 'Value'
+                                ]}
                             />
-                            {/* Legend - visible on desktop only, custom legend on mobile */}
-                            <Legend
-                                wrapperStyle={{ paddingTop: '15px', paddingBottom: '5px', fontSize: '10px' }}
-                                iconType="circle"
-                                iconSize={10}
-                                content={(props) => {
-                                    // Hide on mobile (width < 640px)
-                                    if (typeof window !== 'undefined' && window.innerWidth < 640) {
-                                        return null;
-                                    }
-                                    // Default legend for desktop
-                                    const { payload } = props;
-                                    return (
-                                        <ul style={{ display: 'flex', justifyContent: 'center', gap: '20px', paddingTop: '15px', paddingBottom: '5px', listStyle: 'none' }}>
-                                            {payload?.map((entry: any, index: number) => (
-                                                <li key={`item-${index}`} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                                    <svg width="10" height="10">
-                                                        <circle cx="5" cy="5" r="5" fill={entry.color} />
-                                                    </svg>
-                                                    <span style={{ fontSize: '10px', color: '#64748b', fontWeight: 600 }}>{entry.value}</span>
-                                                </li>
-                                            ))}
-                                        </ul>
-                                    );
-                                }}
-                            />
-
-                            {chartSeries.map(series => (
+                            {activeMetric && (
                                 <Bar
-                                    key={series.key}
-                                    dataKey={series.key}
-                                    name={`${series.name}${series.unit ? ` (${series.unit})` : ''}`}
-                                    fill={series.color}
+                                    dataKey={activeMetric.key}
+                                    name={activeMetric.name}
+                                    fill={activeMetric.color}
                                     radius={[6, 6, 0, 0]}
-                                    animationDuration={1500}
-                                    maxBarSize={40}
+                                    maxBarSize={56}
+                                    animationDuration={700}
                                 />
-                            ))}
+                            )}
                         </BarChart>
                     </ResponsiveContainer>
                 </div>
-
-                {/* Custom Mobile Legend - derived from the uploaded report data */}
-                <div className="grid grid-cols-2 gap-2 mt-3 sm:hidden">
-                    {chartSeries.map(series => (
-                        <div key={series.key} className="flex items-center gap-1.5">
-                            <div className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: series.color }}></div>
-                            <span className="text-[9px] font-semibold text-slate-700 truncate">
-                                {series.name}{series.unit ? ` (${series.unit})` : ''}
-                            </span>
-                        </div>
-                    ))}
-                </div>
-
             </motion.div>
 
             {/* OLD CARDS - TO BE REMOVED */}

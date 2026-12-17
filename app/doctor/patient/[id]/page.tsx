@@ -2,13 +2,14 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { redirect, notFound } from "next/navigation";
 import { db } from "@/db";
-import { patients, users, labReports, healthParameters, timelineEvents, medications, patientAllergies, patientConditions, doctorPrivateNotes, doctors, patientVitals } from "@/db/schema";
+import { patients, users, labReports, timelineEvents, medications, patientAllergies, patientConditions, doctorPrivateNotes, doctors, patientVitals } from "@/db/schema";
 import { eq, desc } from "drizzle-orm";
 import DoctorNavbar from "@/components/doctor/DoctorNavbar";
 import Footer from "@/components/Footer";
 import DoctorPatientProfileView from "@/components/doctor/DoctorPatientProfileView";
 import { autoStopExpiredMedications } from "@/app/actions/medications";
 import { getDiagnosticsForPatient } from "@/app/actions/diagnostic";
+import { getHealthHistory } from "@/app/actions/labReports";
 
 export default async function PatientPage({ params }: { params: Promise<{ id: string }> }) {
     const session = await getServerSession(authOptions);
@@ -55,7 +56,7 @@ export default async function PatientPage({ params }: { params: Promise<{ id: st
         diagnostics,
     ] = await Promise.all([
         db.select().from(labReports).where(eq(labReports.patientId, patient.id)).orderBy(desc(labReports.uploadedAt)),
-        db.select().from(healthParameters).where(eq(healthParameters.patientId, patient.id)).orderBy(desc(healthParameters.testDate)),
+        getHealthHistory(user.id).then(result => result.success ? (result.history || []) : []),
         db.select().from(timelineEvents).where(eq(timelineEvents.userId, user.id)).orderBy(desc(timelineEvents.eventDate)),
         db.select().from(medications).where(eq(medications.patientId, patient.id)).orderBy(desc(medications.createdAt)),
         db.select().from(patientAllergies).where(eq(patientAllergies.patientId, patient.id)),

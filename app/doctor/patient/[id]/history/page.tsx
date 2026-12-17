@@ -2,8 +2,9 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { redirect, notFound } from "next/navigation";
 import { db } from "@/db";
-import { patients, users, healthParameters, labReports, doctors } from "@/db/schema";
-import { eq, desc } from "drizzle-orm";
+import { patients, users, doctors } from "@/db/schema";
+import { eq } from "drizzle-orm";
+import { getHealthHistory } from "@/app/actions/labReports";
 import DoctorNavbar from "@/components/doctor/DoctorNavbar";
 import Footer from "@/components/Footer";
 import HealthParameters from "@/components/HealthParameters";
@@ -39,21 +40,11 @@ export default async function PatientHistoryPage({ params }: { params: Promise<{
         .limit(1);
     if (!doctor) redirect('/doctor/onboarding');
 
-    // Fetch Health History
-    const history = await db.select().from(healthParameters)
-        .where(eq(healthParameters.patientId, patient.id))
-        .orderBy(desc(healthParameters.testDate));
-
-    // Fetch analyses linked to lab reports
-    const reports = await db.select({
-        id: labReports.id,
-        analysis: labReports.analysis
-    }).from(labReports).where(eq(labReports.patientId, patient.id));
-
-    const analyses: Record<string, string> = {};
-    reports.forEach(r => {
-        if (r.analysis) analyses[r.id] = r.analysis;
-    });
+    // Use the same complete history as the patient view, including values
+    // extracted from uploaded lab reports as well as saved health parameters.
+    const healthHistory = await getHealthHistory(user.id);
+    const history = healthHistory.success ? healthHistory.history : [];
+    const analyses = healthHistory.success ? healthHistory.analyses : {};
 
     return (
         <div className="min-h-screen bg-[#F7F9FA] flex flex-col pt-20">

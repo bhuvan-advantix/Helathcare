@@ -102,17 +102,25 @@ interface CardProps {
     node: DiagnosticNode;
     index: number;
     selected: boolean;
+    hovered: boolean;
     onPointerDown: (e: React.PointerEvent) => void;
     onPointerMove: (e: React.PointerEvent) => void;
     onPointerUp: () => void;
     onClick: () => void;
+    onHoverStart: () => void;
+    onHoverEnd: () => void;
+    onKeyDown: (e: React.KeyboardEvent) => void;
     cardRef: (el: HTMLDivElement | null) => void;
     pos: { x: number; y: number };
 }
 
-function NodeCard({ node, index, selected, onPointerDown, onPointerMove, onPointerUp, onClick, cardRef, pos }: CardProps) {
+function NodeCard({ node, index, selected, hovered, onPointerDown, onPointerMove, onPointerUp, onClick, onHoverStart, onHoverEnd, onKeyDown, cardRef, pos }: CardProps) {
     const cfg = getCfg(node.type);
     const Icon = cfg.Icon;
+    const hoverSummary = (node.outcome || node.rationale || node.description || `Click to inspect ${node.title}.`)
+        .replace(/\s+/g, ' ')
+        .trim();
+    const hoverEvidence = node.parameters?.map(p => `${p.name}: ${p.value}${p.unit ? ` ${p.unit}` : ''}`).join(' • ');
 
     return (
         <div
@@ -133,7 +141,47 @@ function NodeCard({ node, index, selected, onPointerDown, onPointerMove, onPoint
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
             onClick={onClick}
+            onMouseEnter={onHoverStart}
+            onMouseLeave={onHoverEnd}
+            onFocus={onHoverStart}
+            onBlur={onHoverEnd}
+            onKeyDown={onKeyDown}
+            role="button"
+            tabIndex={0}
+            aria-label={`${cfg.label}: ${node.title}`}
         >
+            {hovered && (
+                <div
+                    role="tooltip"
+                    style={{
+                        position: 'absolute',
+                        left: 0,
+                        top: index === 0 ? 'calc(100% + 8px)' : undefined,
+                        bottom: index === 0 ? undefined : 'calc(100% + 8px)',
+                        width: NODE_W,
+                        padding: '8px 10px',
+                        borderRadius: 10,
+                        background: '#ffffff',
+                        color: '#334155',
+                        border: '1px solid #cbd5e1',
+                        fontSize: 9.5,
+                        lineHeight: 1.4,
+                        boxShadow: '0 8px 20px rgba(15,23,42,0.16)',
+                        pointerEvents: 'none',
+                    }}
+                >
+                    <div style={{ fontSize: 8.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.4px', color: '#0f766e', marginBottom: 3 }}>
+                        {cfg.label}{node.date ? ` · ${node.date}` : ''}
+                    </div>
+                    <div style={{ fontSize: 10.5, fontWeight: 900, marginBottom: 3 }}>{node.title}</div>
+                    <div>{hoverSummary.length > 150 ? `${hoverSummary.slice(0, 147).trimEnd()}…` : hoverSummary}</div>
+                    {hoverEvidence && (
+                        <div style={{ marginTop: 5, paddingTop: 5, borderTop: '1px solid #e2e8f0' }}>
+                            {hoverEvidence}
+                        </div>
+                    )}
+                </div>
+            )}
             {/* Card container */}
             <div
                 style={{
@@ -215,75 +263,6 @@ function NodeCard({ node, index, selected, onPointerDown, onPointerMove, onPoint
                         {node.title}
                     </p>
 
-                    {/* Description */}
-                    {node.description && (
-                        <p style={{
-                            fontSize: 9.5,
-                            color: '#475569',
-                            lineHeight: 1.45,
-                            marginBottom: node.parameters && node.parameters.length > 0 ? 6 : 0,
-                            display: '-webkit-box',
-                            WebkitLineClamp: 2,
-                            WebkitBoxOrient: 'vertical',
-                            overflow: 'hidden',
-                        }}>
-                            {node.description}
-                        </p>
-                    )}
-
-                    {/* Parameters */}
-                    {node.parameters && node.parameters.length > 0 && (
-                        <div style={{
-                            borderRadius: 7,
-                            border: '1px solid #e2e8f0',
-                            overflow: 'hidden',
-                            marginTop: 5,
-                        }}>
-                            {node.parameters.map((p, pi) => {
-                                const cs = chipStyle(p.status);
-                                return (
-                                    <div
-                                        key={p.id || p.name}
-                                        style={{
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            justifyContent: 'space-between',
-                                            padding: '2.5px 7px',
-                                            background: pi % 2 === 0 ? '#f8fafc' : '#fff',
-                                            borderTop: pi > 0 ? '1px solid #f1f5f9' : 'none',
-                                        }}
-                                    >
-                                        <span style={{
-                                            fontSize: 8.5,
-                                            color: '#64748b',
-                                            fontWeight: 600,
-                                            flexShrink: 0,
-                                            maxWidth: '52%',
-                                            overflow: 'hidden',
-                                            textOverflow: 'ellipsis',
-                                            whiteSpace: 'nowrap',
-                                            marginRight: 5,
-                                        }}>
-                                            {p.name}
-                                        </span>
-                                        <span style={{
-                                            fontSize: 8.5,
-                                            fontWeight: 800,
-                                            padding: '1px 5px',
-                                            borderRadius: 99,
-                                            background: cs.bg,
-                                            color: cs.text,
-                                            border: `1px solid ${cs.bdr}`,
-                                            whiteSpace: 'nowrap',
-                                        }}>
-                                            {p.value}{p.unit ? ` ${p.unit}` : ''}
-                                        </span>
-                                    </div>
-                                );
-                            })}
-                        </div>
-                    )}
-
                     {/* Date footer */}
                     {node.date && (
                         <div style={{
@@ -324,11 +303,12 @@ export function DiagnosticMap({ nodes }: { nodes: DiagnosticNode[] }) {
     const containerRef = useRef<HTMLDivElement>(null);
     const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
-    const [zoom,       setZoom]   = useState(0.80);
+    const [zoom,       setZoom]   = useState(1);
     const [pan,        setPan]    = useState({ x: 30, y: 24 });
     const [heights,    setHeights]   = useState<Record<string, number>>({});
     const [positions,  setPositions] = useState<Record<string, { x: number; y: number }>>({});
     const [selectedId, setSelectedId] = useState('');
+    const [hoveredId, setHoveredId] = useState('');
 
     // Sort chronologically by date
     const ordered = useMemo(() =>
@@ -367,6 +347,10 @@ export function DiagnosticMap({ nodes }: { nodes: DiagnosticNode[] }) {
         setSelectedId(ordered[0]?.id ?? '');
     }, [ordered, heights, buildLayout]);
 
+    useEffect(() => {
+        containerRef.current?.scrollTo({ top: 0, left: 0 });
+    }, [ordered]);
+
     const selectedNode = useMemo(
         () => ordered.find(n => n.id === selectedId) ?? ordered[0] ?? null,
         [ordered, selectedId],
@@ -381,12 +365,14 @@ export function DiagnosticMap({ nodes }: { nodes: DiagnosticNode[] }) {
 
     const startNode = useCallback((e: React.PointerEvent, id: string) => {
         e.stopPropagation();
+        if (e.pointerType !== 'mouse') return;
         (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
         const p = positions[id] ?? { x: 0, y: 0 };
         drag.current = { mode: 'node', id, sx: e.clientX, sy: e.clientY, px: p.x, py: p.y };
     }, [positions]);
 
     const startPan = useCallback((e: React.PointerEvent) => {
+        if (e.pointerType !== 'mouse') return;
         (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
         drag.current = { mode: 'pan', id: '', sx: e.clientX, sy: e.clientY, px: pan.x, py: pan.y };
     }, [pan]);
@@ -413,9 +399,8 @@ export function DiagnosticMap({ nodes }: { nodes: DiagnosticNode[] }) {
     useEffect(() => {
         const el = containerRef.current;
         if (!el) return;
-        const handler = (e: WheelEvent) => {
-            e.preventDefault();
-            setZoom(z => Math.min(2.0, Math.max(0.2, z + (e.deltaY > 0 ? -0.08 : 0.08))));
+        const handler = (_e: WheelEvent) => {
+            // Wheel input is reserved for normal vertical scrolling.
         };
         el.addEventListener('wheel', handler, { passive: false });
         return () => el.removeEventListener('wheel', handler);
@@ -423,7 +408,7 @@ export function DiagnosticMap({ nodes }: { nodes: DiagnosticNode[] }) {
 
     const resetView = () => {
         setPositions(buildLayout(heights));
-        setZoom(0.80);
+        setZoom(1);
         setPan({ x: 30, y: 24 });
     };
 
@@ -500,12 +485,12 @@ export function DiagnosticMap({ nodes }: { nodes: DiagnosticNode[] }) {
                 {/* Right: controls */}
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                     <span style={{ fontSize: 10, color: '#94a3b8', fontWeight: 500 }}>
-                        Scroll to zoom · Drag to pan · Click to inspect
+                        Scroll vertically to explore · Click a stage for details
                     </span>
 
                     {/* Zoom controls */}
                     <div style={{
-                        display: 'flex', alignItems: 'center',
+                        display: 'none', alignItems: 'center',
                         background: '#f1f5f9',
                         border: '1px solid #e2e8f0',
                         borderRadius: 8,
@@ -577,26 +562,24 @@ export function DiagnosticMap({ nodes }: { nodes: DiagnosticNode[] }) {
                 ref={containerRef}
                 style={{
                     position: 'relative',
-                    overflow: 'hidden',
-                    cursor: 'grab',
-                    height: 520,
+                    overflowY: 'auto',
+                    overflowX: 'hidden',
+                    cursor: 'default',
+                    touchAction: 'pan-y',
+                     height: 680,
                     background: `
                         radial-gradient(circle, rgba(13,148,136,0.07) 1px, transparent 1px),
                         linear-gradient(to bottom right, #f0fdfa, #f8fafc, #eff6ff)
                     `,
                     backgroundSize: '24px 24px, 100% 100%',
                 }}
-                onPointerDown={startPan}
-                onPointerMove={onMove}
-                onPointerUp={onUp}
-                onPointerLeave={onUp}
             >
                 <div style={{
                     position: 'absolute',
-                    left: pan.x,
-                    top: pan.y,
+                    left: 0,
+                    top: 0,
                     transformOrigin: '0 0',
-                    transform: `scale(${zoom})`,
+                    transform: 'none',
                     width: CANVAS_W,
                     height: canvasH,
                 }}>
@@ -696,12 +679,21 @@ export function DiagnosticMap({ nodes }: { nodes: DiagnosticNode[] }) {
                                 node={node}
                                 index={idx}
                                 selected={sel}
+                                hovered={hoveredId === node.id}
                                 pos={pos}
                                 cardRef={el => { cardRefs.current[node.id] = el; }}
                                 onPointerDown={e => startNode(e, node.id)}
                                 onPointerMove={onMove}
                                 onPointerUp={onUp}
                                 onClick={() => setSelectedId(node.id)}
+                                onHoverStart={() => setHoveredId(node.id)}
+                                onHoverEnd={() => setHoveredId(current => current === node.id ? '' : current)}
+                                onKeyDown={e => {
+                                    if (e.key === 'Enter' || e.key === ' ') {
+                                        e.preventDefault();
+                                        setSelectedId(node.id);
+                                    }
+                                }}
                             />
                         );
                     })}
@@ -709,7 +701,7 @@ export function DiagnosticMap({ nodes }: { nodes: DiagnosticNode[] }) {
             </div>
 
             {/* ── Node Inspector Panel ──────────────────────────────────── */}
-            {selectedNode && (
+            {selectedNode && false && (
                 <div style={{
                     borderTop: '1px solid #f1f5f9',
                     background: 'linear-gradient(to right, #f8fafc, #f0fdfa)',
@@ -738,7 +730,7 @@ export function DiagnosticMap({ nodes }: { nodes: DiagnosticNode[] }) {
                                     <span style={{ fontSize: 11, fontWeight: 600, color: '#64748b', display: 'flex', alignItems: 'center', gap: 4 }}>
                                         <Calendar style={{ width: 11, height: 11 }} />
                                         {(() => {
-                                            try { return new Date(selectedNode.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }); }
+                                            try { return new Date(selectedNode.date || '').toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }); }
                                             catch { return selectedNode.date; }
                                         })()}
                                     </span>
@@ -795,7 +787,7 @@ export function DiagnosticMap({ nodes }: { nodes: DiagnosticNode[] }) {
                         </div>
 
                         {/* Right: parameter evidence panel */}
-                        {selectedNode.parameters && selectedNode.parameters.length > 0 && (
+                        {(selectedNode.parameters || []).length > 0 && (
                             <div style={{ flexShrink: 0, width: 220 }}>
                                 <p style={{
                                     fontSize: 9.5, fontWeight: 900, textTransform: 'uppercase',
@@ -807,7 +799,7 @@ export function DiagnosticMap({ nodes }: { nodes: DiagnosticNode[] }) {
                                     Clinical Evidence
                                 </p>
                                 <div style={{ borderRadius: 12, border: '1px solid #e2e8f0', overflow: 'hidden' }}>
-                                    {selectedNode.parameters.map((p, i) => {
+                                    {(selectedNode.parameters || []).map((p, i) => {
                                         const cs = chipStyle(p.status);
                                         return (
                                             <div

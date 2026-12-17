@@ -73,6 +73,26 @@ function formatMeasurement(value: string | null, unit: string) {
     return value.toLowerCase().includes(unit.toLowerCase()) ? value : `${value} ${unit}`;
 }
 
+function pathwaySummary(report: DiagnosticReport | null) {
+    if (!report) return 'No diagnostic pathway history is available yet.';
+
+    const nodes = Array.isArray(report.nodes) ? report.nodes : [];
+    const firstNode = nodes[0];
+    const latestNode = nodes[nodes.length - 1];
+    const firstStep = firstNode?.title || firstNode?.description;
+    const latestStep = latestNode?.title || latestNode?.description;
+    const plan = report.treatmentPlan?.replace(/\s+/g, ' ').trim();
+
+    const parts = [
+        firstStep ? `The pathway began with ${firstStep}.` : `The ${report.conditionName} pathway has been recorded.`,
+        latestStep && latestStep !== firstStep ? `It has progressed through ${nodes.length} recorded steps and currently reflects ${latestStep}.` : '',
+        plan ? `Current plan: ${plan}` : '',
+    ].filter(Boolean);
+
+    const summary = parts.join(' ').replace(/\s+/g, ' ').trim();
+    return summary.length > 360 ? `${summary.slice(0, 357).trimEnd()}…` : summary;
+}
+
 function mapNodesToMapNodes(nodes: any[], conditionStatus?: string): DiagnosticNode[] {
     return nodes.map((n, i) => ({
         id: n.id || `n${i}`,
@@ -184,7 +204,7 @@ export default function DiagnosticPage({ user, patient, diagnostics, medications
                 {diagnostics.length === 0 ? (
                     <EmptyState patientName={patient.name ?? user.name ?? 'you'} />
                 ) : (
-                    <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+                    <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6 items-start">
 
                         {/* ── Map Panel (2/3) ── */}
                         <motion.div
@@ -284,14 +304,19 @@ export default function DiagnosticPage({ user, patient, diagnostics, medications
                                         { label: 'Patient Name', value: patient.name ?? user.name ?? '—' },
                                         { label: 'Age / Gender', value: `${patientAge ? `${patientAge} yrs` : '—'} • ${patient.gender ?? '—'}` },
                                         { label: 'Blood Group', value: patient.bloodGroup ?? '—' },
-                                        { label: 'Height', value: formatMeasurement(patient.height, 'cm') },
-                                        { label: 'Weight', value: formatMeasurement(patient.weight, 'kg') },
                                     ].map(({ label, value }) => (
                                         <div key={label} className="flex items-center justify-between py-2 border-b border-slate-50 last:border-0">
                                             <span className="text-xs text-slate-400 font-medium">{label}</span>
                                             <span className="text-xs font-bold text-slate-800 capitalize">{value}</span>
                                         </div>
                                     ))}
+                                </div>
+
+                                <div className="mt-4 rounded-2xl border border-teal-100 bg-teal-50/60 p-3">
+                                    <p className="text-[10px] font-black uppercase tracking-wide text-teal-700">Pathway summary</p>
+                                    <p className="mt-1 text-xs font-semibold leading-relaxed text-slate-600">
+                                        {pathwaySummary(selected)}
+                                    </p>
                                 </div>
                             </div>
 
