@@ -12,7 +12,7 @@ export async function POST(req: Request) {
 
         const { diagnoses, medications, patientName, age, gender, vitals, labTests, injections, patientNote, followUp, diagClinicalNotes } = await req.json();
 
-        const apiKey = process.env.GEMINI_API_KEY;
+        const apiKey = process.env.LLM_API_KEY;
         if (!apiKey) {
             return NextResponse.json({ error: "AI Service Unavailable" }, { status: 503 });
         }

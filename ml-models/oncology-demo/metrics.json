@@ -1,0 +1,245 @@
+{
+  "data_path": "C:\\Users\\Noothan\\Desktop\\Helathcare\\usecase\\oncology-dataset\\synthetic\\synthetic_oncology_training.csv",
+  "targets": {
+    "cancer_status": {
+      "validation": {
+        "confirmed": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 270.0
+        },
+        "indeterminate": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 36.0
+        },
+        "no_evidence": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 54.0
+        },
+        "accuracy": 1.0,
+        "macro avg": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 360.0
+        },
+        "weighted avg": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 360.0
+        }
+      },
+      "test": {
+        "confirmed": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 270.0
+        },
+        "indeterminate": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 36.0
+        },
+        "no_evidence": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 54.0
+        },
+        "accuracy": 1.0,
+        "macro avg": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 360.0
+        },
+        "weighted avg": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 360.0
+        }
+      }
+    },
+    "current_disease_state": {
+      "validation": {
+        "known_stable": {
+          "precision": 0.5147058823529411,
+          "recall": 0.4794520547945205,
+          "f1-score": 0.49645390070921985,
+          "support": 73.0
+        },
+        "newly_detected": {
+          "precision": 0.8769230769230769,
+          "recall": 0.8142857142857143,
+          "f1-score": 0.8444444444444444,
+          "support": 70.0
+        },
+        "not_present": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 54.0
+        },
+        "progressive": {
+          "precision": 0.821917808219178,
+          "recall": 0.8823529411764706,
+          "f1-score": 0.851063829787234,
+          "support": 68.0
+        },
+        "recurrent": {
+          "precision": 0.40625,
+          "recall": 0.4406779661016949,
+          "f1-score": 0.42276422764227645,
+          "support": 59.0
+        },
+        "under_investigation": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 36.0
+        },
+        "accuracy": 0.7444444444444445,
+        "macro avg": {
+          "precision": 0.769966127915866,
+          "recall": 0.7694614460597334,
+          "f1-score": 0.7691210670971959,
+          "support": 360.0
+        },
+        "weighted avg": {
+          "precision": 0.7467147382091228,
+          "recall": 0.7444444444444445,
+          "f1-score": 0.7449102103314178,
+          "support": 360.0
+        }
+      },
+      "test": {
+        "known_stable": {
+          "precision": 0.4861111111111111,
+          "recall": 0.5303030303030303,
+          "f1-score": 0.5072463768115942,
+          "support": 66.0
+        },
+        "newly_detected": {
+          "precision": 0.9315068493150684,
+          "recall": 0.8395061728395061,
+          "f1-score": 0.8831168831168831,
+          "support": 81.0
+        },
+        "not_present": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 54.0
+        },
+        "progressive": {
+          "precision": 0.7719298245614035,
+          "recall": 0.8979591836734694,
+          "f1-score": 0.8301886792452831,
+          "support": 49.0
+        },
+        "recurrent": {
+          "precision": 0.5441176470588235,
+          "recall": 0.5,
+          "f1-score": 0.5211267605633803,
+          "support": 74.0
+        },
+        "under_investigation": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 36.0
+        },
+        "accuracy": 0.7611111111111111,
+        "macro avg": {
+          "precision": 0.788944238674401,
+          "recall": 0.7946280644693343,
+          "f1-score": 0.7902797832895234,
+          "support": 360.0
+        },
+        "weighted avg": {
+          "precision": 0.7656240428158766,
+          "recall": 0.7611111111111111,
+          "f1-score": 0.7618148721298382,
+          "support": 360.0
+        }
+      }
+    },
+    "risk_category": {
+      "validation": {
+        "high": {
+          "precision": 0.9538461538461539,
+          "recall": 0.5662100456621004,
+          "f1-score": 0.7106017191977078,
+          "support": 219.0
+        },
+        "low": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 54.0
+        },
+        "moderate": {
+          "precision": 0.4602272727272727,
+          "recall": 0.9310344827586207,
+          "f1-score": 0.6159695817490495,
+          "support": 87.0
+        },
+        "accuracy": 0.7194444444444444,
+        "macro avg": {
+          "precision": 0.8046911421911421,
+          "recall": 0.832414842806907,
+          "f1-score": 0.7755237669822524,
+          "support": 360.0
+        },
+        "weighted avg": {
+          "precision": 0.8414780011655012,
+          "recall": 0.7194444444444444,
+          "f1-score": 0.7311420281012926,
+          "support": 360.0
+        }
+      },
+      "test": {
+        "high": {
+          "precision": 0.9818181818181818,
+          "recall": 0.5320197044334976,
+          "f1-score": 0.6900958466453674,
+          "support": 203.0
+        },
+        "low": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 54.0
+        },
+        "moderate": {
+          "precision": 0.5153061224489796,
+          "recall": 0.9805825242718447,
+          "f1-score": 0.6755852842809364,
+          "support": 103.0
+        },
+        "accuracy": 0.7305555555555555,
+        "macro avg": {
+          "precision": 0.8323747680890539,
+          "recall": 0.837534076235114,
+          "f1-score": 0.7885603769754347,
+          "support": 360.0
+        },
+        "weighted avg": {
+          "precision": 0.8510711708925994,
+          "recall": 0.7305555555555555,
+          "f1-score": 0.7324298365276279,
+          "support": 360.0
+        }
+      }
+    }
+  }
+}

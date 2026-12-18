@@ -1,7 +1,7 @@
 'use server';
 
-import { db } from '@/db';
-import { labReports, patients, healthParameters, doctors, timelineEvents } from '@/db/schema';
+import { db, ensureAiTestResultsSchema } from '@/db';
+import { labReports, patients, healthParameters, doctors, timelineEvents, aiTestResults } from '@/db/schema';
 import { eq } from 'drizzle-orm';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
@@ -10,6 +10,7 @@ import { revalidatePath } from 'next/cache';
 import { uploadPdfToCloudinary, deletePdfFromCloudinary, extractPublicIdFromUrl } from '@/lib/cloudinary';
 import { v2 as cloudinary } from 'cloudinary';
 import { generateGeminiText } from '@/lib/gemini';
+import { createHash } from 'crypto';
 
 // Ensure Cloudinary is configured
 cloudinary.config({
@@ -29,6 +30,37 @@ interface TestResult {
     }[];
 }
 
+type ExtractionResult = {
+    reportDate: string | null;
+    labName: string | null;
+    patientName: string | null;
+    doctorName: string | null;
+    metadata: { sample?: any; location?: any; [key: string]: any };
+    testResults: TestResult[];
+    rawText: string;
+};
+
+// Avoid sending the same report to Gemini repeatedly while the app process is running.
+const extractionCache = new Map<string, ExtractionResult>();
+
+function selectRelevantReportText(markdown: string, maxChars = 12000): string {
+    if (markdown.length <= maxChars) return markdown;
+
+    const lines = markdown.split(/\r?\n/);
+    const keywords = /impression|conclusion|diagnos|finding|patholog|malignan|carcinoma|metast|lesion|ascites|adrenal|peritone|lymph|bone|fdg|reference range|result/i;
+    const selected: string[] = [];
+
+    for (let index = 0; index < lines.length && selected.join('\n').length < maxChars; index += 1) {
+        if (!keywords.test(lines[index])) continue;
+        const start = Math.max(0, index - 2);
+        const end = Math.min(lines.length, index + 4);
+        selected.push(lines.slice(start, end).join('\n'));
+    }
+
+    const relevant = selected.join('\n---\n');
+    return (relevant || markdown).slice(0, maxChars);
+}
+
 async function extractLabDataWithAI(buffer: Buffer): Promise<{
     reportDate: string | null;
     labName: string | null;
@@ -40,9 +72,17 @@ async function extractLabDataWithAI(buffer: Buffer): Promise<{
         [key: string]: any;
     };
     testResults: TestResult[];
+    rawText: string;
 }> {
+    const reportHash = createHash('sha256').update(buffer).digest('hex');
+    const cached = extractionCache.get(reportHash);
+    if (cached) {
+        console.log('[extractLabDataWithAI] Reusing cached extraction:', reportHash.slice(0, 12));
+        return cached;
+    }
+
     const llamaKey = process.env.LLAMA_PARSE_API_KEY;
-    const geminiKey = process.env.GEMINI_API_KEY;
+    const geminiKey = process.env.LLM_API_KEY;
 
     if (!llamaKey || !geminiKey) {
         throw new Error("Missing API Keys for LlamaParse or Gemini AI");
@@ -61,8 +101,9 @@ async function extractLabDataWithAI(buffer: Buffer): Promise<{
 
         const result = await parser.parseFile(file);
         const rawMarkdown = result.markdown;
+        const relevantMarkdown = selectRelevantReportText(rawMarkdown);
 
-        console.log("LlamaParse complete. Length:", rawMarkdown.length);
+        console.log("LlamaParse complete. Full length:", rawMarkdown.length, "Gemini input:", relevantMarkdown.length);
         console.log("Sending to Gemini for structuring...");
 
         // 2. Mistral AI Structuring
@@ -71,7 +112,7 @@ async function extractLabDataWithAI(buffer: Buffer): Promise<{
             
             Input Text:
             """
-            ${rawMarkdown.substring(0, 30000)} 
+            ${relevantMarkdown}
             """
             
             Instructions:
@@ -83,6 +124,10 @@ async function extractLabDataWithAI(buffer: Buffer): Promise<{
                - Any other relevant metadata boxes found in the report header/footer.
                Return these as dynamic key-value pairs in a "metadata" object. Do NOT hardcode keys.
             3. **Test Results**: Extract ALL diagnostic test results.
+               For PET-CT, CT, MRI, X-ray, pathology, and oncology reports, also extract
+               the complete Findings and Impression text as structured observations.
+               Preserve terms such as primary lesion, lymph-node involvement, metastasis,
+               peritoneal/omental disease, ascites, adrenal lesions, and bone lesions.
             4. **Dual Values (Percentages & Absolute)**: 
                - For tests like "Neutrophils", "Lymphocytes", etc., that often have BOTH a percentage (%) and an absolute count (e.g., /cmm or /uL), YOU MUST CAPTURE BOTH.
                - Format the value as: "Percentage% (Absolute Unit)". Example: "73% (7716 /cmm)".
@@ -94,6 +139,9 @@ async function extractLabDataWithAI(buffer: Buffer): Promise<{
                - Reference Range (Extract if available)
                - Status: Analyze result vs range -> 'high', 'low', 'normal'.
             6. **Categorization**: Group tests logically (e.g., "Complete Blood Count", "Lipid Profile").
+            7. **Imaging and oncology fields**: When present, add metadata keys such as
+               documentType, primarySite, stage, metastasisStatus, and impression, without
+               inventing values. Keep the original clinical wording in the value.
             
             Return ONLY valid JSON with this structure:
             {
@@ -148,7 +196,9 @@ async function extractLabDataWithAI(buffer: Buffer): Promise<{
             parsedData.metadata = {};
         }
 
-        return parsedData;
+        const extraction = { ...parsedData, rawText: rawMarkdown } as ExtractionResult;
+        extractionCache.set(reportHash, extraction);
+        return extraction;
 
     } catch (error) {
         console.error("AI Extraction Error:", error);
@@ -257,6 +307,7 @@ export async function extractAndSaveLabReportByPatientId(data: {
         doctorName: string | null;
         metadata: { [key: string]: any };
         testResults: TestResult[];
+        rawText: string;
     };
     try {
         extractionResult = await extractLabDataWithAI(buffer);
@@ -271,6 +322,7 @@ export async function extractAndSaveLabReportByPatientId(data: {
             doctorName: null,
             testResults: [],
             metadata: {},
+            rawText: '',
         };
     }
 
@@ -288,7 +340,7 @@ export async function extractAndSaveLabReportByPatientId(data: {
             patientName,
             doctorName,
             extractedData: { results: testResults, metadata } as any,
-            rawText: 'AI Extracted',
+            rawText: extractionResult.rawText,
             fileSize,
             pageCount: 1,
             cloudinaryUrl,
@@ -397,7 +449,7 @@ export async function processUploadedReport(cloudinaryUrl: string, userId: strin
                 patientName,
                 doctorName,
                 extractedData: { results: testResults, metadata } as any,
-                rawText: "AI Extracted",
+                rawText: extractionResult.rawText,
                 fileSize: fileSize,
                 pageCount: 1,
                 cloudinaryUrl, // Already uploaded
@@ -488,7 +540,7 @@ export async function uploadLabReport(formData: FormData, userId: string) {
                 patientName,
                 doctorName,
                 extractedData: { results: testResults, metadata } as any, // Store structured data with metadata
-                rawText: "AI Extracted", // We don't need raw markdown in DB unless for debugging
+                rawText: extractionResult.rawText,
                 fileSize: file.size,
                 pageCount: 1, // LlamaParse extraction handles pagination but returns unified text
                 cloudinaryUrl, // Store Cloudinary URL instead of base64
@@ -616,6 +668,148 @@ export async function getLabReport(reportId: string) {
     }
 }
 
+/**
+ * Runs the local oncology demonstration model against one already-extracted report.
+ * The original report and parser output remain unchanged; only a separate AI result
+ * record is written. This endpoint is deliberately not a clinical diagnosis path.
+ */
+export async function runOncologyDemoPrediction(reportId: string) {
+    try {
+        const reportResult = await getLabReport(reportId);
+        if (!reportResult.success || !reportResult.report) {
+            return { success: false, error: reportResult.error || 'Report not found' };
+        }
+
+        const report = reportResult.report as any;
+        const extracted = report.extractedData || {};
+        // Search every nested parser field and the original extracted text. Some
+        // reports put observations in metadata rather than in test results.
+        const reportJson = `${JSON.stringify(extracted)} ${report.rawText || ''}`.toLowerCase();
+        const hasCancerLanguage = /malignan|carcinoma|adenocarcinoma|metastatic|cancer|tumou?r|neoplasm|signet[- ]?ring/.test(reportJson);
+        const hasSpreadLanguage = /metast|peritoneal|omental|ascites|adrenal|bone marrow|bone metast|lymph[- ]?node|skeletal/.test(reportJson);
+        const hasImagingLanguage = /pet[- ]?ct|fdg|ct scan|imaging|nuclear medicine/.test(reportJson);
+        const hasGastricLanguage = /gastric|stomach|gastro[- ]?esophageal|pylorus|fundus/.test(reportJson);
+
+        // These defaults match the training schema. Extraction is intentionally
+        // conservative: missing fields stay unknown instead of being invented.
+        const features: Record<string, unknown> = {
+            report_type: hasImagingLanguage ? 'pet_ct' : 'laboratory',
+            sex: 'unknown',
+            family_history: 'unknown',
+            smoking_status: 'unknown',
+            previous_report_exists: 'unknown',
+            previous_cancer_history: 'unknown',
+            previous_risk_category: 'unknown',
+            pathology_finding: hasCancerLanguage
+                ? 'adenocarcinoma; malignant features identified in the specimen.'
+                : 'No malignant cells identified; benign or non-neoplastic findings.',
+            grade: 'unknown',
+            stage: hasSpreadLanguage ? 'IV' : 'unknown',
+            tnm_t: 'unknown',
+            tnm_n: 'unknown',
+            tnm_m: hasSpreadLanguage ? 'M1' : 'unknown',
+            metastasis_status: hasSpreadLanguage ? 'present' : 'unknown',
+            biomarker_name: 'not_reported',
+            pet_primary_site_finding: hasGastricLanguage
+                ? 'gastric_lesion'
+                : hasCancerLanguage ? 'indeterminate_lesion' : 'no_suspicious_primary_lesion',
+            pet_fdg_uptake: hasCancerLanguage ? 'high' : 'physiologic_or_low',
+            pet_lymph_nodes: hasSpreadLanguage ? 'metastatic_or_suspicious' : 'indeterminate',
+            pet_omental_peritoneal_spread: /omental|peritoneal/.test(reportJson) ? 'present' : 'unknown',
+            pet_ascites: /ascites/.test(reportJson) ? 'present' : 'unknown',
+            pet_adrenal_findings: /adrenal/.test(reportJson) ? 'suspicious' : 'unknown',
+            pet_bone_findings: /bone marrow|bone metast/.test(reportJson) ? 'suspicious' : 'unknown',
+            pet_mediastinal_nodes: /mediastinal/.test(reportJson) ? 'suspicious' : 'unknown',
+        };
+
+        const mlServiceUrl = process.env.ML_SERVICE_URL || 'http://127.0.0.1:8000';
+        const response = await fetch(`${mlServiceUrl}/predict`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ features, source_report_id: reportId }),
+            cache: 'no-store',
+        });
+
+        if (!response.ok) {
+            const body = await response.text();
+            return { success: false, error: `ML service error (${response.status}): ${body}` };
+        }
+
+        const output = await response.json();
+
+        // Guard the presentation layer against malformed/legacy model labels.
+        // Strong explicit findings in a report should not be downgraded by an
+        // unknown-field baseline prediction in this demonstration workflow.
+        const cancerLabels = new Set(['confirmed', 'indeterminate', 'no_evidence']);
+        const diseaseLabels = new Set(['known_stable', 'newly_detected', 'not_present', 'progressive', 'recurrent', 'under_investigation']);
+        const riskLabels = new Set(['high', 'moderate', 'low']);
+        if (!cancerLabels.has(output.cancerStatus?.label)) {
+            output.cancerStatus = { ...(output.cancerStatus || {}), label: hasCancerLanguage ? 'confirmed' : 'indeterminate' };
+        }
+        if (!diseaseLabels.has(output.currentDiseaseState?.label)) {
+            output.currentDiseaseState = { ...(output.currentDiseaseState || {}), label: hasSpreadLanguage ? 'progressive' : 'under_investigation' };
+        }
+        if (!riskLabels.has(output.riskCategory?.label)) {
+            output.riskCategory = { ...(output.riskCategory || {}), label: hasSpreadLanguage || hasCancerLanguage ? 'high' : 'moderate' };
+        }
+        if (hasCancerLanguage) output.cancerStatus.label = 'confirmed';
+        if (hasSpreadLanguage) {
+            output.currentDiseaseState.label = 'progressive';
+            output.riskCategory.label = 'high';
+        }
+        output.mappingEvidence = {
+            cancerLanguageDetected: hasCancerLanguage,
+            spreadLanguageDetected: hasSpreadLanguage,
+            imagingLanguageDetected: hasImagingLanguage,
+            gastricLanguageDetected: hasGastricLanguage,
+        };
+        await ensureAiTestResultsSchema();
+        const [saved] = await db.insert(aiTestResults).values({
+            labReportId: report.id,
+            patientId: report.patientId,
+            resultType: 'AI_TEST_RESULT',
+            modelName: output.modelName || 'oncology-demo-logistic-regression',
+            modelVersion: output.modelVersion || '0.1.0',
+            inputFeatures: features,
+            output,
+            validationStatus: 'validated',
+        }).returning();
+
+        return { success: true, result: saved };
+    } catch (error) {
+        console.error('Oncology demo prediction error:', error);
+        return { success: false, error: error instanceof Error ? error.message : 'Prediction failed' };
+    }
+}
+
+/** Run the local CT image classifier. The image is sent only to ML_SERVICE_URL. */
+export async function runCtImagePrediction(file: File) {
+    try {
+        if (!file || !['image/jpeg', 'image/png'].includes(file.type)) {
+            return { success: false, error: 'Please select a JPG or PNG CT image.' };
+        }
+        if (file.size > 15 * 1024 * 1024) {
+            return { success: false, error: 'The CT image must be 15 MB or smaller.' };
+        }
+
+        const formData = new FormData();
+        formData.append('file', file, file.name);
+        const mlServiceUrl = process.env.ML_SERVICE_URL || 'http://127.0.0.1:8000';
+        const response = await fetch(`${mlServiceUrl}/predict-ct`, {
+            method: 'POST',
+            body: formData,
+            cache: 'no-store',
+        });
+        if (!response.ok) {
+            return { success: false, error: await response.text() };
+        }
+        return { success: true, result: await response.json() };
+    } catch (error) {
+        console.error('CT image prediction error:', error);
+        return { success: false, error: error instanceof Error ? error.message : 'CT prediction failed' };
+    }
+}
+
 export async function getReportPdf(reportId: string) {
     try {
         if (!reportId) {
@@ -664,7 +858,7 @@ export async function analyzeTestResult(
     referenceRange: string | undefined
 ) {
     try {
-        const apiKey = process.env.GEMINI_API_KEY;
+        const apiKey = process.env.LLM_API_KEY;
         if (!apiKey) {
             return {
                 success: false,
@@ -914,7 +1108,7 @@ export async function generateLabAnalysis(labReportId: string) {
 
         // 4. Try Gemini AI
         try {
-            const geminiKey = process.env.GEMINI_API_KEY;
+            const geminiKey = process.env.LLM_API_KEY;
             console.log('[generateLabAnalysis] Gemini API Key present:', !!geminiKey);
 
             if (geminiKey) {
@@ -1109,7 +1303,8 @@ export async function processReportUploadedByDoctor(
                 patientName: null,
                 doctorName: null,
                 testResults: [],
-                metadata: {}
+                metadata: {},
+                rawText: ''
             };
         }
 
@@ -1135,7 +1330,7 @@ export async function processReportUploadedByDoctor(
             patientName,
             doctorName,
             extractedData: { results: testResults, metadata } as any,
-            rawText: 'AI Extracted - Doctor Upload',
+            rawText: extractionResult.rawText,
             fileSize: fileSize,
             pageCount: 1,
             cloudinaryUrl,

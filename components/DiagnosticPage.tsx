@@ -244,6 +244,8 @@ export default function DiagnosticPage({ user, patient, diagnostics, medications
                                     {sourceReportId && (
                                         <Link
                                             href={`/labreports/${sourceReportId}`}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
                                             className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/80 border border-current/20 text-[10px] font-black hover:bg-white transition-colors"
                                         >
                                             <FileText className="w-3 h-3" />

@@ -160,6 +160,20 @@ export const labReports = sqliteTable('lab_reports', {
     uploadedAt: integer('uploaded_at', { mode: 'timestamp' }).$defaultFn(() => new Date()),
 });
 
+// Separate, auditable output from the local early-detection model.
+export const aiTestResults = sqliteTable('ai_test_results', {
+    id: text('id').primaryKey().$defaultFn(() => uuidv4()),
+    labReportId: text('lab_report_id').notNull().references(() => labReports.id, { onDelete: 'cascade' }),
+    patientId: text('patient_id').notNull().references(() => patients.id, { onDelete: 'cascade' }),
+    resultType: text('result_type').notNull().default('AI_TEST_RESULT'),
+    modelName: text('model_name').notNull(),
+    modelVersion: text('model_version'),
+    inputFeatures: text('input_features', { mode: 'json' }).notNull(),
+    output: text('output', { mode: 'json' }).notNull(),
+    validationStatus: text('validation_status').notNull().default('validated'),
+    createdAt: integer('created_at', { mode: 'timestamp' }).$defaultFn(() => new Date()),
+});
+
 // Archive Table for Deleted Accounts
 export const deletedAccounts = sqliteTable('deleted_accounts', {
     id: text('id').primaryKey().$defaultFn(() => uuidv4()),

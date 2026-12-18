@@ -62,7 +62,7 @@ export async function getPatientContext(userId: string) {
 
 export async function chatWithHealthBot(message: string, context: string) {
     try {
-        const apiKey = process.env.GEMINI_API_KEY;
+        const apiKey = process.env.LLM_API_KEY;
         if (!apiKey) return { error: "AI Service Unavailable" };
 
         const systemPrompt = `

@@ -1,0 +1,80 @@
+{
+  "task": "cancer_type",
+  "device": "cuda",
+  "labels": [
+    "benign",
+    "adenocarcinoma",
+    "large_cell_carcinoma",
+    "squamous_cell_carcinoma"
+  ],
+  "train_rows": 1000,
+  "validation_rows": 121,
+  "test_rows": 395,
+  "test_accuracy": 0.7088607594936709,
+  "classification_report": {
+    "benign": {
+      "precision": 0.95,
+      "recall": 0.9925373134328358,
+      "f1-score": 0.9708029197080292,
+      "support": 134.0
+    },
+    "adenocarcinoma": {
+      "precision": 0.5357142857142857,
+      "recall": 0.75,
+      "f1-score": 0.625,
+      "support": 120.0
+    },
+    "large_cell_carcinoma": {
+      "precision": 0.5384615384615384,
+      "recall": 0.27450980392156865,
+      "f1-score": 0.36363636363636365,
+      "support": 51.0
+    },
+    "squamous_cell_carcinoma": {
+      "precision": 0.7049180327868853,
+      "recall": 0.4777777777777778,
+      "f1-score": 0.5695364238410596,
+      "support": 90.0
+    },
+    "accuracy": 0.7088607594936709,
+    "macro avg": {
+      "precision": 0.6822734642406774,
+      "recall": 0.6237062237830455,
+      "f1-score": 0.6322439267963631,
+      "support": 395.0
+    },
+    "weighted avg": {
+      "precision": 0.7151642422736011,
+      "recall": 0.7088607594936709,
+      "f1-score": 0.6959274023595591,
+      "support": 395.0
+    }
+  },
+  "confusion_matrix": [
+    [
+      133,
+      1,
+      0,
+      0
+    ],
+    [
+      6,
+      90,
+      10,
+      14
+    ],
+    [
+      1,
+      32,
+      14,
+      4
+    ],
+    [
+      0,
+      45,
+      2,
+      43
+    ]
+  ],
+  "clinical_use": "not approved"
+}

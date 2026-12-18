@@ -1,0 +1,53 @@
+{
+  "model_type": "TF-IDF-free structured baseline: one-hot categorical + logistic regression",
+  "targets": [
+    "cancer_status",
+    "current_disease_state",
+    "risk_category"
+  ],
+  "feature_columns": [
+    "report_type",
+    "sex",
+    "family_history",
+    "smoking_status",
+    "previous_report_exists",
+    "previous_cancer_history",
+    "previous_risk_category",
+    "pathology_finding",
+    "grade",
+    "stage",
+    "tnm_t",
+    "tnm_n",
+    "tnm_m",
+    "metastasis_status",
+    "biomarker_name",
+    "pet_primary_site_finding",
+    "pet_fdg_uptake",
+    "pet_lymph_nodes",
+    "pet_omental_peritoneal_spread",
+    "pet_ascites",
+    "pet_adrenal_findings",
+    "pet_bone_findings",
+    "pet_mediastinal_nodes",
+    "age",
+    "bmi",
+    "symptom_duration_days",
+    "tumor_size_mm",
+    "biomarker_value",
+    "hemoglobin_g_dl",
+    "white_cell_count",
+    "platelet_count",
+    "crp_mg_l",
+    "glucose_mg_dl",
+    "creatinine_mg_dl",
+    "pet_fdg_uptake_numeric"
+  ],
+  "split_counts": {
+    "train": 1680,
+    "validation": 360,
+    "test": 360
+  },
+  "result_mode": "AI_TEST_RESULT",
+  "data_origin": "demo",
+  "clinical_use": "not approved"
+}

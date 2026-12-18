@@ -1516,6 +1516,8 @@ export default function DoctorPatientProfileView({
                                                                 {isReport && event.reportId && (
                                                                     <Link
                                                                         href={`/labreports/${event.reportId}`}
+                                                                        target="_blank"
+                                                                        rel="noopener noreferrer"
                                                                         className="inline-flex items-center gap-1.5 mt-3 px-3 py-1.5 bg-teal-50 hover:bg-teal-100 text-teal-700 font-bold text-xs rounded-lg border border-teal-200 transition-colors"
                                                                     >
                                                                         <FileText className="w-3.5 h-3.5" />

@@ -1,0 +1,14 @@
+[
+  {
+    "reportId": "ONC-0001-report-001",
+    "patientGroupId": "ONC-0001",
+    "filePath": "raw/pdf/ONC-0001-report-001.pdf",
+    "reportType": "pathology",
+    "reportDate": "YYYY-MM-DD",
+    "cancerType": "general-oncology",
+    "diagnosisStatus": "unknown",
+    "label": "unlabelled",
+    "sourcePages": [],
+    "notes": "Add only de-identified metadata. Do not put patient names here."
+  }
+]

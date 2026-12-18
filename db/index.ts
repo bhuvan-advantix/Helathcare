@@ -73,6 +73,27 @@ export async function ensureLabReportsSchema() {
     labReportsSchemaEnsured = true;
 }
 
+let aiTestResultsSchemaEnsured = false;
+
+export async function ensureAiTestResultsSchema() {
+    if (aiTestResultsSchemaEnsured) return;
+    await client.execute(`
+        CREATE TABLE IF NOT EXISTS ai_test_results (
+            id TEXT PRIMARY KEY NOT NULL,
+            lab_report_id TEXT NOT NULL REFERENCES lab_reports(id) ON DELETE CASCADE,
+            patient_id TEXT NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
+            result_type TEXT NOT NULL DEFAULT 'AI_TEST_RESULT',
+            model_name TEXT NOT NULL,
+            model_version TEXT,
+            input_features TEXT NOT NULL,
+            output TEXT NOT NULL,
+            validation_status TEXT NOT NULL DEFAULT 'validated',
+            created_at INTEGER
+        )
+    `);
+    aiTestResultsSchemaEnsured = true;
+}
+
 // ── Medications schema guard ──────────────────────────────────────────────────
 let medicationsSchemaEnsured = false;
 

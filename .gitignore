@@ -43,3 +43,14 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+usecase/lung-cancer-dataset/
+usecase/oncology-dataset/synthetic/*.csv
+TCGA_Reports.csv
+ml-models/**/*.pt
+ml-models/**/*.joblib
+ml-models/torch-cache/
+**/__pycache__/
+.next/
+node_modules/
+.env

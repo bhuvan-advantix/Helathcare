@@ -3,10 +3,10 @@ import { GoogleGenerativeAI } from '@google/generative-ai';
 const DEFAULT_GEMINI_MODEL = 'gemini-flash-latest';
 
 function getGeminiModel() {
-    const apiKey = process.env.GEMINI_API_KEY;
+    const apiKey = process.env.LLM_API_KEY;
 
     if (!apiKey) {
-        throw new Error('GEMINI_API_KEY is not configured');
+        throw new Error('LLM_API_KEY is not configured');
     }
 
     const client = new GoogleGenerativeAI(apiKey);

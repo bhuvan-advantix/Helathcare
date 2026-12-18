@@ -19,9 +19,13 @@ import {
     ArrowRight
 } from 'lucide-react';
 import Link from 'next/link';
+<<<<<<< HEAD
 import { useRouter } from 'next/navigation';
 import { getTimelineEvents } from '@/app/actions/timeline';
 import { bookPatientAppointment, getPatientAppointmentOptions } from '@/app/actions/appointments';
+=======
+import { getTimelineEvents, addTimelineEvent } from '@/app/actions/timeline';
+>>>>>>> 0d76d9a (ML and CNN by N)
 import DashboardNavbar from '@/components/DashboardNavbar';
 import Footer from '@/components/Footer';
 
@@ -289,7 +293,6 @@ export default function HealthTimeline({ user }: { user: any }) {
 // Modern Timeline Card
 function TimelineCard({ event }: { event: TimelineEvent }) {
     const [isExpanded, setIsExpanded] = useState(false);
-    const router = useRouter();
 
     // Icon Logic
     let Icon = Activity;
@@ -309,7 +312,7 @@ function TimelineCard({ event }: { event: TimelineEvent }) {
 
     const handleCardClick = () => {
         if (isReport && event.reportId) {
-            router.push(`/labreports/${event.reportId}`);
+            window.open(`/labreports/${event.reportId}`, '_blank', 'noopener,noreferrer');
         }
     };
 

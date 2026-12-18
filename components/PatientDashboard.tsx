@@ -874,6 +874,7 @@ interface CompactFolderCardProps {
     href?: string;
     className?: string;
     theme?: 'teal' | 'blue';
+    openInNewTab?: boolean;
 }
 
 const CompactFolderCard = ({
@@ -884,6 +885,7 @@ const CompactFolderCard = ({
     href,
     className,
     theme = 'teal',
+    openInNewTab = false,
 }: CompactFolderCardProps) => {
     const isBlue = theme === 'blue';
 
@@ -968,7 +970,12 @@ const CompactFolderCard = ({
 
     if (href) {
         return (
-            <Link href={href} className="block w-full">
+            <Link
+                href={href}
+                className="block w-full"
+                target={openInNewTab ? '_blank' : undefined}
+                rel={openInNewTab ? 'noopener noreferrer' : undefined}
+            >
                 {CardContent}
             </Link>
         );
@@ -1035,6 +1042,7 @@ function DiagnosticReportsSection({ reports }: DiagnosticReportsSectionProps) {
                             date={dateStr}
                             images={defaultImages} // Visual decoration
                             href={`/labreports/${report.id}`}
+                            openInNewTab
                             className="w-full"
                         />
                     );

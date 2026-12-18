@@ -1,0 +1,10 @@
+fastapi
+uvicorn[standard]
+pandas
+scikit-learn
+joblib
+torch
+torchvision
+pillow
+python-multipart
+

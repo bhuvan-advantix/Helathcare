@@ -3,7 +3,7 @@
 import { useState, Fragment } from 'react';
 import Image from 'next/image';
 import { motion, AnimatePresence } from 'framer-motion';
-import { getReportPdf, analyzeTestResult } from '@/app/actions/labReports';
+import { getReportPdf, analyzeTestResult, runOncologyDemoPrediction, runCtImagePrediction } from '@/app/actions/labReports';
 import DashboardNavbar from '@/components/DashboardNavbar';
 import Footer from '@/components/Footer';
 import {
@@ -22,6 +22,7 @@ import {
     CalendarDays,
     Sparkles,
     Brain,
+    Upload,
     ChevronDown
 } from 'lucide-react';
 
@@ -62,6 +63,44 @@ export default function SingleLabReportView({ user, report }: SingleLabReportVie
     const [analysisData, setAnalysisData] = useState<Record<string, string>>({});
     const [loadingAnalysis, setLoadingAnalysis] = useState<Record<string, boolean>>({});
     const [downloading, setDownloading] = useState(false);
+    const [oncologyResult, setOncologyResult] = useState<any>(null);
+    const [oncologyLoading, setOncologyLoading] = useState(false);
+    const [oncologyError, setOncologyError] = useState<string | null>(null);
+    const [ctResult, setCtResult] = useState<any>(null);
+    const [ctLoading, setCtLoading] = useState(false);
+    const [ctError, setCtError] = useState<string | null>(null);
+
+    const handleOncologyPrediction = async () => {
+        setOncologyLoading(true);
+        setOncologyError(null);
+        try {
+            const result = await runOncologyDemoPrediction(report.id);
+            if (result.success) {
+                setOncologyResult((result.result as any)?.output || result.result);
+            } else {
+                setOncologyError(result.error || 'Unable to run the model.');
+            }
+        } catch (error) {
+            setOncologyError(error instanceof Error ? error.message : 'Unable to run the model.');
+        } finally {
+            setOncologyLoading(false);
+        }
+    };
+
+    const handleCtImagePrediction = async (file: File) => {
+        setCtLoading(true);
+        setCtError(null);
+        setCtResult(null);
+        try {
+            const result = await runCtImagePrediction(file);
+            if (result.success) setCtResult(result.result);
+            else setCtError(result.error || 'Unable to analyze the CT image.');
+        } catch (error) {
+            setCtError(error instanceof Error ? error.message : 'Unable to analyze the CT image.');
+        } finally {
+            setCtLoading(false);
+        }
+    };
 
     const handleDownload = async () => {
         setDownloading(true);
@@ -142,6 +181,8 @@ export default function SingleLabReportView({ user, report }: SingleLabReportVie
         const observation = observationResults.flatMap(group => group.tests || []).find(item => item.sourceLabel === sourceLabel);
         return observation ? `${observation.value}${observation.unit ? ` ${observation.unit}` : ''}` : 'Not legible';
     };
+    const predictedRisk = String(oncologyResult?.riskCategory?.label || '').toLowerCase();
+    const isHighRisk = predictedRisk === 'high';
 
     return (
         <div className="min-h-screen bg-[#F7F9FA] flex flex-col">
@@ -153,68 +194,144 @@ export default function SingleLabReportView({ user, report }: SingleLabReportVie
                     animate={{ opacity: 1, y: 0 }}
                     className="space-y-6"
                 >
-                    {/* Header Card */}
-                    <div className="bg-white rounded-2xl p-4 md:p-6 border border-slate-200 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4 md:gap-6">
-                        <div className="flex items-start gap-4">
-                            <div className="w-10 h-10 md:w-14 md:h-14 bg-teal-50 rounded-xl flex items-center justify-center flex-shrink-0 border border-teal-100">
-                                <FileText className="w-5 h-5 md:w-7 md:h-7 text-teal-600" />
-                            </div>
+                    {/* Info Cards Grid */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div className="bg-white p-3 md:p-5 rounded-2xl border border-slate-200 shadow-sm">
                             <div>
-                                <h1 className="text-base md:text-xl font-black text-slate-900 mb-1 md:mb-2 line-clamp-1">
-                                    {report.fileName}
-                                </h1>
-                                <div className="flex flex-wrap items-center gap-3 md:gap-4 text-xs md:text-sm text-slate-500 font-medium">
-                                    {isImagingObservation ? (
-                                        <>
-                                            <span className="flex items-center gap-1 md:gap-1.5">
-                                                <Calendar className="w-3 h-3 md:w-4 md:h-4" />
-                                                Record added: {formatDate(report.uploadedAt)}
-                                            </span>
-                                        </>
-                                    ) : <span className="flex items-center gap-1 md:gap-1.5">
-                                        <Calendar className="w-3 h-3 md:w-4 md:h-4" />
-                                        {formatDate(report.reportDate || report.uploadedAt)}
-                                    </span>}
-                                    {!isImagingObservation && <>
-                                        <span className="w-1 h-1 bg-slate-300 rounded-full hidden sm:block"></span>
-                                        <span className="hidden sm:inline">Size: {formatFileSize(report.fileSize)}</span>
-                                        <span className="w-1 h-1 bg-slate-300 rounded-full hidden sm:block"></span>
-                                        <span className="hidden sm:inline">{report.pageCount} Pages</span>
-                                    </>}
+                                <div className="flex items-center gap-2 mb-3 text-teal-700">
+                                    <Info className="w-4 h-4 md:w-5 md:h-5" />
+                                    <h3 className="font-bold text-sm md:text-base">Record Details</h3>
                                 </div>
+                                <p className="text-xs md:text-sm text-slate-500">Report type</p>
+                                <p className="font-semibold text-slate-700 text-sm mt-1">{isImagingObservation ? 'Obstetric ultrasound observation record' : 'Medical Lab Report'}</p>
+                                {isImagingObservation && <p className="text-xs text-slate-500 mt-3">Source: Photograph of ultrasound console</p>}
                             </div>
                         </div>
-                        <button
-                            onClick={handleDownload}
-                            disabled={downloading}
-                            className="w-full md:w-auto px-4 py-2.5 md:px-6 md:py-3 bg-teal-600 text-white rounded-xl hover:bg-teal-700 transition-colors flex items-center justify-center gap-2 font-bold shadow-sm shadow-teal-200 text-sm md:text-base"
-                        >
-                            {downloading ? <Loader2 className="w-4 h-4 md:w-5 md:h-5 animate-spin" /> : <Download className="w-4 h-4 md:w-5 md:h-5" />}
-                            <span>{report.cloudinaryUrl ? 'Download Original PDF' : 'Print Structured Report'}</span>
-                        </button>
+                        <div className="bg-white p-3 md:p-5 rounded-2xl border border-slate-200 shadow-sm">
+                            <div className="flex items-center gap-2 mb-3 text-teal-700">
+                                <FileText className="w-4 h-4 md:w-5 md:h-5" />
+                                <h3 className="font-bold text-sm md:text-base truncate" title={report.fileName}>{report.fileName}</h3>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-x-5 gap-y-3 text-xs md:text-sm text-slate-600">
+                                <span><b className="font-semibold text-slate-400">Date</b><br />{formatDate(report.reportDate || report.uploadedAt)}</span>
+                                <span><b className="font-semibold text-slate-400">Size</b><br />{formatFileSize(report.fileSize)}</span>
+                                <span><b className="font-semibold text-slate-400">Pages</b><br />{report.pageCount}</span>
+                                <button onClick={handleDownload} disabled={downloading} className="ml-auto px-3 py-2 bg-teal-600 text-white rounded-xl hover:bg-teal-700 transition-colors flex items-center gap-2 font-semibold text-xs md:text-sm">
+                                    {downloading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+                                    {report.cloudinaryUrl ? 'Download PDF' : 'Print report'}
+                                </button>
+                            </div>
+                        </div>
                     </div>
 
-                    {/* Info Cards Grid */}
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-                        <div className="bg-white p-3 md:p-5 rounded-2xl border border-slate-200 shadow-sm">
-                            <div className="flex items-center gap-2 mb-2 md:mb-3 text-teal-700">
-                                <Info className="w-4 h-4 md:w-5 md:h-5" />
-                                <h3 className="font-bold text-sm md:text-base">Record Details</h3>
-                            </div>
-                            <div className="space-y-1.5 md:space-y-2 text-xs md:text-sm">
-                                <div>
-                                    <span className="block text-[10px] md:text-xs font-bold text-slate-400 uppercase tracking-wider">Report type</span>
-                                    <span className="font-semibold text-slate-700 text-xs md:text-sm">{isImagingObservation ? 'Obstetric ultrasound observation record' : 'Medical Lab Report'}</span>
+                    {/* Separate local ML result */}
+                    <section className="rounded-2xl border border-pink-100 bg-gradient-to-r from-pink-50/70 via-white to-emerald-50/70 shadow-sm p-5 md:p-6">
+                        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                            <div>
+                                <div className="flex items-center gap-2 text-pink-700">
+                                    <Brain className="w-5 h-5" />
+                                    <h2 className="font-bold text-slate-900">Oncology early-detection test</h2>
                                 </div>
-                                {isImagingObservation && (
-                                    <div>
-                                        <span className="block text-[10px] md:text-xs font-bold text-slate-400 uppercase tracking-wider">Source</span>
-                                        <span className="font-semibold text-slate-700 text-xs md:text-sm">Photograph of ultrasound console</span>
+                                <p className="text-xs text-slate-500 mt-1">
+                                    AI_TEST_RESULT · local demonstration model · not a diagnosis
+                                </p>
+                            </div>
+                            <button
+                                onClick={handleOncologyPrediction}
+                                disabled={oncologyLoading}
+                                className="px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-sm disabled:opacity-60 flex items-center justify-center gap-2"
+                            >
+                                {oncologyLoading && <Loader2 className="w-4 h-4 animate-spin" />}
+                                {oncologyLoading ? 'Processing…' : 'Run demo prediction'}
+                            </button>
+                        </div>
+
+                        {oncologyError && (
+                            <div className="mt-4 rounded-xl bg-red-50 border border-red-200 p-3 text-sm text-red-700">
+                                {oncologyError}. Start the local ML service on port 8000 and try again.
+                            </div>
+                        )}
+
+                        {oncologyResult && (
+                            <div className="mt-5 grid grid-cols-1 md:grid-cols-3 gap-3">
+                                {[
+                                    ['Cancer status', oncologyResult.cancerStatus?.label],
+                                    ['Current disease state', oncologyResult.currentDiseaseState?.label],
+                                    ['Risk category', oncologyResult.riskCategory?.label],
+                                ].map(([label, value]) => (
+                                    <div key={String(label)} className={`rounded-xl border p-4 ${String(label) === 'Risk category' && isHighRisk ? 'bg-rose-50 border-rose-200' : 'bg-white border-teal-100'}`}>
+                                        <p className="text-[10px] uppercase tracking-wider font-semibold text-slate-500">{label}</p>
+                                        <p className={`mt-1 text-lg font-semibold capitalize ${String(label) === 'Risk category' && isHighRisk ? 'text-rose-700' : 'text-slate-900'}`}>{String(value || 'unknown').replaceAll('_', ' ')}</p>
+                                    </div>
+                                ))}
+                                <p className="md:col-span-3 text-xs text-slate-500">
+                                    This result is based only on fields extracted from this report. Please consult a qualified doctor to verify and interpret it.
+                                </p>
+                            </div>
+                        )}
+                    </section>
+
+                    {/* CT image model */}
+                    <section className="rounded-2xl border border-pink-100 bg-gradient-to-r from-pink-50/60 via-white to-emerald-50/60 shadow-sm p-5 md:p-6">
+                        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                            <div>
+                                <div className="flex items-center gap-2 text-pink-700">
+                                    <FileText className="w-5 h-5" />
+                                    <h2 className="font-bold text-slate-900">CT image cancer-type test</h2>
+                                </div>
+                                <p className="text-xs text-slate-500 mt-1">AI_CT_TEST_RESULT · 2D image slice · local model · clinical review required</p>
+                            </div>
+                            <label className="cursor-pointer px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-sm flex items-center justify-center gap-2">
+                                {ctLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
+                                {ctLoading ? 'Analyzing...' : 'Upload CT image'}
+                                <input
+                                    type="file"
+                                    accept="image/jpeg,image/png"
+                                    className="hidden"
+                                    disabled={ctLoading}
+                                    onChange={(event) => {
+                                        const file = event.target.files?.[0];
+                                        if (file) void handleCtImagePrediction(file);
+                                        event.currentTarget.value = '';
+                                    }}
+                                />
+                            </label>
+                        </div>
+                        {ctError && <p className="mt-4 rounded-xl bg-rose-50 border border-rose-200 p-3 text-sm text-rose-700">{ctError}</p>}
+                        {ctResult && (
+                            <div className="mt-5 grid grid-cols-1 md:grid-cols-2 gap-3">
+                                {ctResult.binaryPrediction?.label === 'no_suspicious_finding' && (
+                                    <div className="md:col-span-2 flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-bold text-emerald-800">
+                                        <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                                        No cancer found
                                     </div>
                                 )}
+                                <div className="rounded-xl border border-teal-100 bg-white p-4">
+                                    <p className="text-[10px] uppercase tracking-wider font-semibold text-slate-500">Malignancy assessment</p>
+                                    <p className="mt-1 text-lg font-semibold text-slate-900">
+                                        {ctResult.binaryPrediction?.label === 'no_suspicious_finding'
+                                            ? 'No malignancy found'
+                                            : 'Malignant'}
+                                    </p>
+                                    <p className="text-xs text-slate-500 mt-1">Confidence: {Math.round(Number(ctResult.binaryPrediction?.confidence || 0) * 100)}%</p>
+                                </div>
+                                <div className="rounded-xl border border-teal-100 bg-white p-4">
+                                    <p className="text-[10px] uppercase tracking-wider font-semibold text-slate-500">Cancer subtype</p>
+                                    <p className="mt-1 text-lg font-semibold text-slate-900">
+                                        {ctResult.binaryPrediction?.label === 'no_suspicious_finding'
+                                            ? 'Nil'
+                                            : String(ctResult.cancerTypePrediction?.label || 'unknown').replaceAll('_', ' ')}
+                                    </p>
+                                    <p className="text-xs text-slate-500 mt-1">
+                                        {ctResult.binaryPrediction?.label === 'no_suspicious_finding'
+                                            ? 'Not applicable when no malignancy is detected'
+                                            : `Confidence: ${Math.round(Number(ctResult.cancerTypePrediction?.confidence || 0) * 100)}%`}
+                                    </p>
+                                </div>
+                                <p className="md:col-span-2 text-xs text-slate-500">This is a demonstration prediction for one 2D CT image slice. Please consult a qualified doctor to verify and interpret it.</p>
                             </div>
-                        </div>
-                    </div>
+                        )}
+                    </section>
 
                     {/* Test Results Table */}
                     {isImagingObservation && (
