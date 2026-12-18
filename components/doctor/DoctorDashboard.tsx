@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { completeDoctorAppointment } from "@/app/actions/doctor";
 import {
     Activity,
     AlertCircle,
@@ -74,6 +76,16 @@ interface DashboardStat {
 interface DashboardData {
     stats?: DashboardStat[];
     patients?: PatientRecord[];
+    upcomingAppointments?: Array<{
+        id: string;
+        title?: string | null;
+        eventDate: string | Date;
+        description?: string | null;
+        status?: string | null;
+        patientName?: string | null;
+        patientAge?: number | string | null;
+        patientGender?: string | null;
+    }>;
 }
 
 interface DoctorUser {
@@ -178,6 +190,7 @@ const tooltipStyle = {
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 export default function DoctorDashboard({ user, initialData }: Props) {
+    const router = useRouter();
     const [filter, setFilter] = useState<"all" | "high" | "moderate" | "low">("all");
     const [searchQuery, setSearchQuery] = useState("");
     const [universalResults, setUniversalResults] = useState<UniversalPatientRecord[]>([]);
@@ -185,8 +198,17 @@ export default function DoctorDashboard({ user, initialData }: Props) {
     const [searchError, setSearchError] = useState("");
     const [news, setNews] = useState<HealthNewsItem[]>([]);
     const [newsLoading, setNewsLoading] = useState(true);
+    const [completingAppointment, setCompletingAppointment] = useState<string | null>(null);
 
     const patients: PatientRecord[] = useMemo(() => initialData?.patients || [], [initialData]);
+    const upcomingAppointments = initialData?.upcomingAppointments || [];
+
+    const markAppointmentCompleted = async (appointmentId: string) => {
+        setCompletingAppointment(appointmentId);
+        const result = await completeDoctorAppointment(appointmentId);
+        setCompletingAppointment(null);
+        if (result.success) router.refresh();
+    };
 
     useEffect(() => {
         const query = searchQuery.trim();
@@ -587,6 +609,38 @@ export default function DoctorDashboard({ user, initialData }: Props) {
                     )}
                 </div>
             </div>
+
+            <section className="rounded-3xl border border-slate-100 bg-white p-5 shadow-sm">
+                <div className="mb-4 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                        <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-teal-50 text-teal-700"><Calendar className="h-5 w-5" /></span>
+                        <div><h2 className="text-lg font-black text-slate-900">Upcoming patient appointments</h2><p className="text-xs font-medium text-slate-500">Appointments booked through the patient portal</p></div>
+                    </div>
+                    <span className="rounded-full bg-teal-50 px-3 py-1 text-xs font-black text-teal-700">{upcomingAppointments.length}</span>
+                </div>
+                {upcomingAppointments.length === 0 ? (
+                    <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 px-4 py-6 text-center text-sm font-semibold text-slate-500">No upcoming appointments.</div>
+                ) : (
+                    <div className="grid gap-4 xl:grid-cols-2">
+                        {upcomingAppointments.map(appointment => {
+                            const isCompleted = appointment.status === "completed";
+                            const date = new Date(appointment.eventDate);
+                            return (
+                                <article key={appointment.id} className="rounded-2xl border border-slate-200 bg-slate-50/50 p-4 transition-shadow hover:shadow-md">
+                                    <div className="flex items-start justify-between gap-3">
+                                        <div className="min-w-0"><h3 className="truncate text-base font-black text-slate-900">{appointment.patientName || "Patient"}</h3><p className="mt-1 text-xs font-semibold text-slate-500">{appointment.patientAge ? `${appointment.patientAge} yrs` : "Age not recorded"}{appointment.patientGender ? ` · ${appointment.patientGender}` : ""}</p></div>
+                                        <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-black uppercase ${isCompleted ? "bg-emerald-100 text-emerald-700" : appointment.status === "cancelled" ? "bg-rose-100 text-rose-700" : "bg-amber-100 text-amber-800"}`}>{isCompleted ? "Completed" : appointment.status || "Pending"}</span>
+                                    </div>
+                                    <div className="mt-4 flex items-center gap-2 rounded-xl bg-teal-50 px-3 py-2 text-sm font-black text-teal-700"><Clock className="h-4 w-4" />{date.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</div>
+                                    {appointment.title && <p className="mt-3 text-sm font-bold text-slate-700">{appointment.title}</p>}
+                                    {appointment.description && <p className="mt-1 line-clamp-2 text-xs font-medium leading-relaxed text-slate-500">{appointment.description}</p>}
+                                    {!isCompleted && appointment.status !== "cancelled" && <button type="button" onClick={() => markAppointmentCompleted(appointment.id)} disabled={completingAppointment === appointment.id} className="mt-4 w-full rounded-xl bg-teal-600 px-3 py-2.5 text-sm font-black text-white transition hover:bg-teal-700 disabled:cursor-wait disabled:opacity-60">{completingAppointment === appointment.id ? "Updating" : "Mark as completed"}</button>}
+                                </article>
+                            );
+                        })}
+                    </div>
+                )}
+            </section>
 
             {/* ── Top KPI Metric Cards (4 Cards) ────────────────────────────── */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -1068,3 +1122,4 @@ export default function DoctorDashboard({ user, initialData }: Props) {
         </div>
     );
 }
+

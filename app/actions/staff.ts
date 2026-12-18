@@ -293,9 +293,9 @@ export async function recordPatientVitals(
 
 // ─── Get Available Doctors ────────────────────────────────────────────────────
 
-export async function getAvailableDoctors(): Promise<{
+export async function getAvailableDoctors(date?: string): Promise<{
     success: boolean;
-    doctors?: { id: string; name: string; specialization: string; hospitalTiming: string | null; workingDays: string | null; clinicName: string | null }[];
+    doctors?: { id: string; name: string; specialization: string; hospitalTiming: string | null; workingDays: string | null; clinicName: string | null; bookedSlots: string[]; bookedToday: number }[];
     error?: string;
 }> {
     const staff = await getStaffSession();
@@ -314,6 +314,8 @@ export async function getAvailableDoctors(): Promise<{
         .from(doctors)
         .where(eq(doctors.approvalStatus, "approved"));
 
+    const appointments = date ? await db.select({ doctorId: timelineEvents.doctorId, eventDate: timelineEvents.eventDate, description: timelineEvents.description, status: timelineEvents.status }).from(timelineEvents).where(and(eq(timelineEvents.eventType, 'appointment'), like(timelineEvents.eventDate, `${date}%`))) : [];
+
     const enriched = await Promise.all(
         allDoctors.map(async (d) => {
             const [u] = await db
@@ -321,6 +323,7 @@ export async function getAvailableDoctors(): Promise<{
                 .from(users)
                 .where(eq(users.id, d.userId))
                 .limit(1);
+            const doctorAppointments = appointments.filter(event => event.status !== 'cancelled' && (event.doctorId === d.id || (!event.doctorId && event.description?.includes(`Doctor: ${u?.name ?? ''}`))));
             return {
                 id: d.id,
                 name: u?.name ?? "Unknown Doctor",
@@ -328,6 +331,8 @@ export async function getAvailableDoctors(): Promise<{
                 hospitalTiming: d.hospitalTiming,
                 workingDays: d.workingDays,
                 clinicName: d.clinicName,
+                bookedSlots: doctorAppointments.map(event => event.eventDate.slice(11, 16)),
+                bookedToday: doctorAppointments.length,
                 isBanned: u?.isBanned ?? false,
             };
         })
@@ -395,6 +400,7 @@ export async function createAppointmentForPatient(data: {
     appointmentDate: string;
     appointmentTime?: string;
     hospitalName: string;
+    doctorId?: string;
     doctorName?: string;
     notes?: string;
     appointmentType: string;
@@ -415,12 +421,22 @@ export async function createAppointmentForPatient(data: {
         `Scheduled by: ${staff.staffName}`,
     ].filter(Boolean);
 
+    if (data.doctorId && data.appointmentTime) {
+        const sameDayAppointments = await db.select({ doctorId: timelineEvents.doctorId, eventDate: timelineEvents.eventDate, description: timelineEvents.description, status: timelineEvents.status })
+            .from(timelineEvents)
+            .where(and(eq(timelineEvents.eventType, "appointment"), like(timelineEvents.eventDate, `${data.appointmentDate}%`)));
+        const doctorMarker = `Doctor: ${data.doctorName || ''}`;
+        const occupied = sameDayAppointments.some(event => event.status !== 'cancelled' && event.eventDate === dateTime && (event.doctorId === data.doctorId || (!event.doctorId && event.description?.includes(doctorMarker))));
+        if (occupied) return { success: false, error: "This doctor's selected time slot is already booked." };
+    }
+
     const [insertedAppt] = await db.insert(timelineEvents).values({
         userId: data.patientUserId,
         title: data.title,
         description: descParts.join("\n"),
         eventDate: dateTime,
         eventType: "appointment",
+        doctorId: data.doctorId,
         status: "pending",
         createdBy: "staff",
     }).returning({ id: timelineEvents.id });

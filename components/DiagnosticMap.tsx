@@ -159,27 +159,43 @@ function NodeCard({ node, index, selected, hovered, onPointerDown, onPointerMove
                         top: index === 0 ? 'calc(100% + 8px)' : undefined,
                         bottom: index === 0 ? undefined : 'calc(100% + 8px)',
                         width: NODE_W,
-                        padding: '8px 10px',
-                        borderRadius: 10,
+                        padding: '10px 11px',
+                        borderRadius: 12,
                         background: '#ffffff',
                         color: '#334155',
                         border: '1px solid #cbd5e1',
                         fontSize: 9.5,
                         lineHeight: 1.4,
                         boxShadow: '0 8px 20px rgba(15,23,42,0.16)',
+                        zIndex: 40,
                         pointerEvents: 'none',
                     }}
                 >
-                    <div style={{ fontSize: 8.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.4px', color: '#0f766e', marginBottom: 3 }}>
+                    <div style={{ fontSize: 8.5, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.4px', color: cfg.accent, marginBottom: 5 }}>
                         {cfg.label}{node.date ? ` · ${node.date}` : ''}
                     </div>
                     <div style={{ fontSize: 10.5, fontWeight: 900, marginBottom: 3 }}>{node.title}</div>
                     <div>{hoverSummary.length > 150 ? `${hoverSummary.slice(0, 147).trimEnd()}…` : hoverSummary}</div>
-                    {hoverEvidence && (
+                    {false && hoverEvidence && (
                         <div style={{ marginTop: 5, paddingTop: 5, borderTop: '1px solid #e2e8f0' }}>
                             {hoverEvidence}
                         </div>
                     )}
+                    {node.parameters?.length ? (
+                        <div style={{ marginTop: 7, paddingTop: 6, borderTop: '1px solid #e2e8f0' }}>
+                            {node.parameters.map(parameter => {
+                                const status = chipStyle(parameter.status);
+                                return (
+                                    <div key={parameter.id || parameter.name} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '4px 0', borderTop: '1px solid #f1f5f9' }}>
+                                        <span style={{ color: '#475569', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{parameter.name}</span>
+                                        <span style={{ color: status.text, background: status.bg, border: `1px solid ${status.bdr}`, borderRadius: 999, padding: '1px 6px', fontWeight: 800, whiteSpace: 'nowrap' }}>
+                                            {parameter.value}{parameter.unit ? ` ${parameter.unit}` : ''}
+                                        </span>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    ) : null}
                 </div>
             )}
             {/* Card container */}
@@ -434,10 +450,12 @@ export function DiagnosticMap({ nodes }: { nodes: DiagnosticNode[] }) {
     return (
         <div style={{
             display: 'flex', flexDirection: 'column',
+            width: '100%',
             borderRadius: 20,
             border: '1.5px solid #e2e8f0',
             background: '#fff',
             overflow: 'hidden',
+            height: '100%',
             boxShadow: '0 4px 24px -4px rgba(15,23,42,0.08)',
             userSelect: 'none',
         }}>
@@ -566,7 +584,9 @@ export function DiagnosticMap({ nodes }: { nodes: DiagnosticNode[] }) {
                     overflowX: 'hidden',
                     cursor: 'default',
                     touchAction: 'pan-y',
-                     height: 680,
+                     height: 'auto',
+                     minHeight: 680,
+                     flex: 1,
                     background: `
                         radial-gradient(circle, rgba(13,148,136,0.07) 1px, transparent 1px),
                         linear-gradient(to bottom right, #f0fdfa, #f8fafc, #eff6ff)

@@ -204,14 +204,14 @@ export default function DiagnosticPage({ user, patient, diagnostics, medications
                 {diagnostics.length === 0 ? (
                     <EmptyState patientName={patient.name ?? user.name ?? 'you'} />
                 ) : (
-                    <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6 items-start">
+                    <div className="grid grid-cols-1 items-stretch gap-6 mb-6 lg:grid-cols-3">
 
                         {/* ── Map Panel (2/3) ── */}
                         <motion.div
                             initial={{ opacity: 0, x: -10 }}
                             animate={{ opacity: 1, x: 0 }}
                             transition={{ duration: 0.4, delay: 0.1 }}
-                            className="lg:col-span-2 bg-white rounded-3xl border border-slate-100 shadow-sm p-4 sm:p-5"
+                            className="flex h-full w-full flex-col rounded-3xl border border-slate-100 bg-white p-4 shadow-sm sm:p-5 lg:col-span-2"
                         >
                             {/* Condition tabs */}
                             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-5">
@@ -261,6 +261,7 @@ export default function DiagnosticPage({ user, patient, diagnostics, medications
                                         animate={{ opacity: 1, y: 0 }}
                                         exit={{ opacity: 0, y: -8 }}
                                         transition={{ duration: 0.25 }}
+                                        className="flex min-h-0 w-full flex-1"
                                     >
                                         {mapNodes.length > 0 ? (
                                             <DiagnosticMap nodes={mapNodes} />
@@ -280,7 +281,7 @@ export default function DiagnosticPage({ user, patient, diagnostics, medications
                             initial={{ opacity: 0, x: 10 }}
                             animate={{ opacity: 1, x: 0 }}
                             transition={{ duration: 0.4, delay: 0.15 }}
-                            className="flex flex-col gap-5"
+                            className="flex h-full flex-col gap-5"
                         >
                             {/* Patient Card */}
                             <div className="bg-white rounded-3xl border border-slate-100 shadow-sm p-5">
@@ -475,3 +476,4 @@ export default function DiagnosticPage({ user, patient, diagnostics, medications
         </div>
     );
 }
+

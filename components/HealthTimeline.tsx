@@ -20,7 +20,8 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { getTimelineEvents, addTimelineEvent } from '@/app/actions/timeline';
+import { getTimelineEvents } from '@/app/actions/timeline';
+import { bookPatientAppointment, getPatientAppointmentOptions } from '@/app/actions/appointments';
 import DashboardNavbar from '@/components/DashboardNavbar';
 import Footer from '@/components/Footer';
 
@@ -41,9 +42,9 @@ type TimelineEvent = {
 export default function HealthTimeline({ user }: { user: any }) {
     const [events, setEvents] = useState<TimelineEvent[]>([]);
     const [loading, setLoading] = useState(true);
-    const [isAddModalOpen, setIsAddModalOpen] = useState(false);
     const [filterType, setFilterType] = useState('All');
     const [searchQuery, setSearchQuery] = useState('');
+    const [isBookingOpen, setIsBookingOpen] = useState(false);
 
     useEffect(() => {
         fetchEvents();
@@ -73,20 +74,6 @@ export default function HealthTimeline({ user }: { user: any }) {
             setEvents(res.events);
         }
         setLoading(false);
-    };
-
-    const handleAddEvent = async (data: any) => {
-        const res = await addTimelineEvent({
-            ...data,
-            userId: user.id
-        });
-        if (res.success) {
-            setIsAddModalOpen(false);
-            fetchEvents();
-            return true;
-        } else {
-            return false;
-        }
     };
 
     // Filter Logic
@@ -129,7 +116,7 @@ export default function HealthTimeline({ user }: { user: any }) {
                         </p>
                     </div>
                     <button
-                        onClick={() => setIsAddModalOpen(true)}
+                        onClick={() => setIsBookingOpen(true)}
                         className="bg-teal-600 hover:bg-teal-700 text-white px-5 py-2.5 rounded-xl font-bold flex items-center gap-2 transition-all shadow-lg shadow-teal-200 hover:shadow-teal-300 hover:-translate-y-0.5"
                     >
                         <Plus className="w-5 h-5" />
@@ -196,7 +183,7 @@ export default function HealthTimeline({ user }: { user: any }) {
                                                         }`}>
                                                         {event.status || 'Pending'}
                                                     </span>
-                                                    <span className="text-xs text-slate-400 font-medium capitalize">• {event.eventType}</span>
+                                                    <span className="text-xs text-slate-400 font-medium capitalize">â€¢ {event.eventType}</span>
                                                 </div>
                                             </div>
                                         </div>
@@ -294,7 +281,7 @@ export default function HealthTimeline({ user }: { user: any }) {
 
             <Footer />
 
-            <AddEventModal isOpen={isAddModalOpen} onClose={() => setIsAddModalOpen(false)} onSubmit={handleAddEvent} />
+            <BookAppointmentModal isOpen={isBookingOpen} onClose={() => setIsBookingOpen(false)} onSuccess={fetchEvents} />
         </div>
     );
 }
@@ -397,7 +384,7 @@ function TimelineCard({ event }: { event: TimelineEvent }) {
                                 <span className="text-[10px] sm:text-sm font-bold text-slate-400 whitespace-nowrap">
                                     {new Date(event.eventDate).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}
                                 </span>
-                                <span className="text-slate-300">•</span>
+                                <span className="text-slate-300">â€¢</span>
                                 <span className="text-[10px] sm:text-xs font-bold uppercase text-slate-400 tracking-wider whitespace-nowrap">
                                     {event.eventType}
                                 </span>
@@ -411,7 +398,7 @@ function TimelineCard({ event }: { event: TimelineEvent }) {
                     </span>
                 </div>
 
-                {/* Description — hidden for structured content or when expanded */}
+                {/* Description â€” hidden for structured content or when expanded */}
                 {!hasStructuredContent && !isExpanded && (
                     <div className="pl-[3rem] sm:pl-16 text-slate-500 font-medium text-xs sm:text-sm leading-relaxed mb-2 sm:mb-4 break-words [overflow-wrap:anywhere] line-clamp-2">
                         {event.description || "No description provided."}
@@ -515,6 +502,10 @@ function AddEventModal({ isOpen, onClose, onSubmit }: any) {
         eventDate: new Date().toISOString().split('T')[0],
         eventType: 'appointment',
         description: '',
+        age: '',
+        gender: '',
+        issue: 'Routine consultation',
+        issueDetails: '',
         status: 'pending' // Default status
     });
     const [error, setError] = useState<string | null>(null);
@@ -531,6 +522,10 @@ function AddEventModal({ isOpen, onClose, onSubmit }: any) {
                 eventDate: new Date().toISOString().split('T')[0],
                 eventType: 'appointment',
                 description: '',
+                age: '',
+                gender: '',
+                issue: 'Routine consultation',
+                issueDetails: '',
                 status: 'pending'
             });
             setError(null);
@@ -547,7 +542,14 @@ function AddEventModal({ isOpen, onClose, onSubmit }: any) {
         }
         setError(null);
         setIsSubmitting(true);
-        const success = await onSubmit(formData);
+        const issueText = formData.issue === 'Other' ? formData.issueDetails.trim() : formData.issue;
+        const structuredDescription = [
+            formData.description.trim(),
+            `Patient age: ${formData.age || 'Not provided'}`,
+            `Patient gender: ${formData.gender || 'Not provided'}`,
+            `Issue: ${issueText || 'Not provided'}`,
+        ].filter(Boolean).join('\n');
+        const success = await onSubmit({ ...formData, description: structuredDescription });
         setIsSubmitting(false);
         if (!success) {
             setError("Failed to add event. Please try again.");
@@ -622,6 +624,16 @@ function AddEventModal({ isOpen, onClose, onSubmit }: any) {
                         </div>
                     </div>
 
+                    <div className="grid grid-cols-2 gap-5">
+                        <label className="block text-sm font-bold text-slate-700">Patient age<input type="number" min="0" max="120" placeholder="Age" value={formData.age} onChange={e => setFormData({ ...formData, age: e.target.value })} className="mt-1.5 w-full rounded-xl border border-slate-200 px-4 py-2.5 font-medium text-slate-900 outline-none focus:ring-2 focus:ring-teal-500" /></label>
+                        <label className="block text-sm font-bold text-slate-700">Patient gender<select value={formData.gender} onChange={e => setFormData({ ...formData, gender: e.target.value })} className="mt-1.5 w-full rounded-xl border border-slate-200 px-4 py-2.5 font-medium text-slate-900 outline-none focus:ring-2 focus:ring-teal-500"><option value="">Select gender</option><option>Female</option><option>Male</option><option>Non-binary</option><option>Prefer not to say</option></select></label>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-5">
+                        <label className="block text-sm font-bold text-slate-700">Issue<select value={formData.issue} onChange={e => setFormData({ ...formData, issue: e.target.value })} className="mt-1.5 w-full rounded-xl border border-slate-200 px-4 py-2.5 font-medium text-slate-900 outline-none focus:ring-2 focus:ring-teal-500"><option>Routine consultation</option><option>Follow-up</option><option>New symptoms</option><option>Medication review</option><option>Lab/report review</option><option>Other</option></select></label>
+                        {formData.issue === 'Other' ? <label className="block text-sm font-bold text-slate-700">Describe issue<input value={formData.issueDetails} onChange={e => setFormData({ ...formData, issueDetails: e.target.value })} placeholder="Type the issue" className="mt-1.5 w-full rounded-xl border border-slate-200 px-4 py-2.5 font-medium text-slate-900 outline-none focus:ring-2 focus:ring-teal-500" /></label> : <div className="rounded-xl bg-slate-50 p-3 text-xs font-medium text-slate-500">Choose â€œOtherâ€ to type a custom issue.</div>}
+                    </div>
+
                     {/* Status field removed as requested. Defaults to 'pending' */}
 
                     <div>
@@ -653,6 +665,85 @@ function AddEventModal({ isOpen, onClose, onSubmit }: any) {
                         {isSubmitting ? 'Saving...' : 'Save Event'}
                     </button>
                 </div>
+            </motion.div>
+        </div>
+    );
+}
+
+function BookAppointmentModal({ isOpen, onClose, onSuccess }: { isOpen: boolean; onClose: () => void; onSuccess: () => void }) {
+    const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+    const [hospital, setHospital] = useState('');
+    const [specialty, setSpecialty] = useState('');
+    const [doctorId, setDoctorId] = useState('');
+    const [time, setTime] = useState('');
+    const [issue, setIssue] = useState('Routine consultation');
+    const [issueDetails, setIssueDetails] = useState('');
+    const [options, setOptions] = useState<any>(null);
+    const [loading, setLoading] = useState(false);
+    const [submitting, setSubmitting] = useState(false);
+    const [error, setError] = useState('');
+
+    useEffect(() => {
+        if (!isOpen) return;
+        setLoading(true);
+        setError('');
+        getPatientAppointmentOptions(date).then(result => {
+            if (result.success) setOptions(result);
+            else setError(result.error || 'Unable to load doctors');
+        }).finally(() => setLoading(false));
+    }, [date, isOpen]);
+
+    useEffect(() => {
+        setDoctorId('');
+        setTime('');
+    }, [hospital, specialty]);
+
+    if (!isOpen) return null;
+    const hospitals = [...new Set((options?.doctors || []).map((doctor: any) => doctor.clinicName).filter(Boolean))] as string[];
+    const specialties = [...new Set((options?.doctors || []).map((doctor: any) => doctor.specialization).filter(Boolean))] as string[];
+    const doctors = (options?.doctors || []).filter((doctor: any) =>
+        (!hospital || doctor.clinicName === hospital) && (!specialty || doctor.specialization === specialty)
+    );
+    const selectedDoctor = doctors.find((doctor: any) => doctor.id === doctorId);
+    const issues = ['Routine consultation', 'Follow-up', 'New symptoms', 'Medication review', 'Lab/report review', 'Other'];
+    const slots = options?.slots || [];
+
+    const submit = async () => {
+        if (!doctorId || !time || !issue || (issue === 'Other' && !issueDetails.trim())) {
+            setError('Choose a hospital, doctor, available slot, and reason for the visit.');
+            return;
+        }
+        setSubmitting(true);
+        setError('');
+        const result = await bookPatientAppointment({ doctorId, date, time, issue, issueDetails });
+        setSubmitting(false);
+        if (!result.success) {
+            setError(result.error || 'Could not book this appointment.');
+            return;
+        }
+        onSuccess();
+        onClose();
+    };
+
+    return (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
+            <motion.div initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+                <div className="flex shrink-0 items-center justify-between border-b border-slate-100 bg-teal-50/50 p-6">
+                    <div><h3 className="text-xl font-black text-slate-900">Book an appointment</h3><p className="mt-1 text-sm font-medium text-slate-500">Choose a hospital, specialist, doctor, and an available slot.</p></div>
+                    <button onClick={onClose} className="rounded-full p-2 text-slate-400 hover:bg-white hover:text-slate-700"><X className="h-5 w-5" /></button>
+                </div>
+                <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-6 pr-5 [scrollbar-gutter:stable]">
+                    {error && <div className="rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-sm font-bold text-red-600">{error}</div>}
+                    <div className="grid gap-4 sm:grid-cols-3">
+                        <label className="text-sm font-bold text-slate-700">Date<input type="date" min={new Date().toISOString().split('T')[0]} value={date} onChange={event => setDate(event.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-medium outline-none focus:ring-2 focus:ring-teal-400" /></label>
+                        <label className="text-sm font-bold text-slate-700">Hospital<select value={hospital} onChange={event => setHospital(event.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-medium outline-none focus:ring-2 focus:ring-teal-400"><option value="">All hospitals</option>{hospitals.map(item => <option key={item} value={item}>{item}</option>)}</select></label>
+                        <label className="text-sm font-bold text-slate-700">Specialty<select value={specialty} onChange={event => setSpecialty(event.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-medium outline-none focus:ring-2 focus:ring-teal-400"><option value="">All specialties</option>{specialties.map(item => <option key={item} value={item}>{item}</option>)}</select></label>
+                    </div>
+                    <div><p className="mb-2 text-sm font-black text-slate-800">Doctors {loading && <span className="font-medium text-slate-400">Loadingâ€¦</span>}</p><div className="grid gap-3 sm:grid-cols-2">{doctors.map((doctor: any) => <button key={doctor.id} type="button" onClick={() => { setDoctorId(doctor.id); setTime(''); }} className={`rounded-xl border p-4 text-left transition ${doctorId === doctor.id ? 'border-teal-400 bg-teal-50 ring-2 ring-teal-100' : 'border-slate-200 hover:border-teal-300'}`}><div className="flex items-center gap-3"><div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-teal-100 font-black text-teal-700">{doctor.image ? <img src={doctor.image} alt="" className="h-full w-full object-cover" /> : doctor.name?.slice(0, 2).toUpperCase()}</div><div className="min-w-0"><p className="truncate font-black text-slate-900">Dr. {doctor.name}</p><p className="mt-1 text-xs font-bold text-teal-600">{doctor.specialization}</p></div></div><p className="mt-1 text-xs text-slate-500">{doctor.clinicName || 'Hospital not listed'} Â· {doctor.bookedToday}/{options?.dailyCapacity ?? 10} booked today</p></button>)}{!loading && doctors.length === 0 && <p className="rounded-xl bg-slate-50 p-4 text-sm font-medium text-slate-500">No approved doctors match this hospital and specialty.</p>}</div></div>
+                    {selectedDoctor && <div><p className="mb-2 text-sm font-black text-slate-800">Available slots for Dr. {selectedDoctor.name}</p><div className="grid grid-cols-2 gap-2 sm:grid-cols-5">{slots.map((slot: string) => { const booked = selectedDoctor.bookedSlots.includes(slot) || selectedDoctor.bookedToday >= (options?.dailyCapacity ?? 10); return <button key={slot} type="button" disabled={booked} onClick={() => setTime(slot)} className={`rounded-lg border px-2 py-2 text-xs font-black ${booked ? 'cursor-not-allowed border-slate-100 bg-slate-100 text-slate-400 line-through' : time === slot ? 'border-teal-600 bg-teal-600 text-white' : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:border-teal-300'}`}>{slot} {booked ? 'Booked' : 'Available'}</button>; })}</div></div>}
+                    <div className="grid gap-4 sm:grid-cols-2"><label className="text-sm font-bold text-slate-700">Reason for visit<select value={issue} onChange={event => setIssue(event.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-medium outline-none focus:ring-2 focus:ring-teal-400">{issues.map(item => <option key={item}>{item}</option>)}</select></label>{issue === 'Other' ? <label className="text-sm font-bold text-slate-700">Describe the issue<input value={issueDetails} onChange={event => setIssueDetails(event.target.value)} placeholder="Type the issue" className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-medium outline-none focus:ring-2 focus:ring-teal-400" /></label> : <div className="rounded-xl bg-slate-50 p-3 text-xs font-medium text-slate-500">Your age and gender are taken securely from your patient profile and included for the doctor.</div>}</div>
+                </div>
+                <div className="flex justify-end gap-3 border-t border-slate-100 bg-slate-50/60 p-6"><button onClick={onClose} className="rounded-xl px-5 py-2.5 font-bold text-slate-600 hover:bg-white">Cancel</button><button onClick={submit} disabled={submitting} className="rounded-xl bg-teal-600 px-5 py-2.5 font-bold text-white shadow-lg shadow-teal-200 disabled:opacity-50">{submitting ? 'Bookingâ€¦' : 'Confirm appointment'}</button></div>
             </motion.div>
         </div>
     );

@@ -115,6 +115,24 @@ export async function getDoctorDashboardStats() {
         }
 
         const activeConsultations = Number(dailyConsultations?.count ?? 0);
+        const now = new Date().toISOString();
+        const upcomingAppointments = await db.select({
+            id: timelineEvents.id,
+            title: timelineEvents.title,
+            eventDate: timelineEvents.eventDate,
+            description: timelineEvents.description,
+            status: timelineEvents.status,
+            patientName: users.name,
+            patientAge: patients.age,
+            patientGender: patients.gender,
+        }).from(timelineEvents)
+            .innerJoin(users, eq(users.id, timelineEvents.userId))
+            .leftJoin(patients, eq(patients.userId, timelineEvents.userId))
+            .where(and(
+                eq(timelineEvents.doctorId, doctor.id),
+                eq(timelineEvents.eventType, 'appointment'),
+            ))
+            .orderBy(asc(timelineEvents.eventDate));
 
         return {
             stats: [
@@ -123,12 +141,33 @@ export async function getDoctorDashboardStats() {
                 { label: "Clinical Time Today", value: `${hoursLogged}h`, trend: "Encounter Active", trendDir: "up" }
             ],
             patients: clinicPatients,
+            upcomingAppointments: upcomingAppointments.filter(appointment => appointment.eventDate >= now && appointment.status !== 'cancelled').slice(0, 12),
         };
 
     } catch (error) {
         console.error("Error fetching doctor stats:", error);
         return null;
     }
+}
+
+export async function completeDoctorAppointment(appointmentId: string) {
+    const session = await getServerSession(authOptions);
+    if (!session || session.user.role !== 'doctor') return { success: false, error: 'Unauthorized' };
+
+    const [doctor] = await db.select({ id: doctors.id }).from(doctors).where(eq(doctors.userId, session.user.id)).limit(1);
+    if (!doctor) return { success: false, error: 'Doctor profile not found' };
+
+    const [appointment] = await db.select({ id: timelineEvents.id }).from(timelineEvents).where(and(
+        eq(timelineEvents.id, appointmentId),
+        eq(timelineEvents.doctorId, doctor.id),
+        eq(timelineEvents.eventType, 'appointment'),
+    )).limit(1);
+    if (!appointment) return { success: false, error: 'Appointment not found' };
+
+    await db.update(timelineEvents).set({ status: 'completed' }).where(eq(timelineEvents.id, appointment.id));
+    revalidatePath('/doctor/dashboard');
+    revalidatePath('/timeline');
+    return { success: true };
 }
 
 

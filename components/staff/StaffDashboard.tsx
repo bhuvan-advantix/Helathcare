@@ -321,8 +321,9 @@ const AppointmentModal = ({ patient, staffHospital, onClose, onSuccess }: {
     const set = (k: string, v: string) => setForm(f => ({ ...f, [k]: v }));
 
     useEffect(() => {
-        getAvailableDoctors().then(r => { if (r.success && r.doctors) setAvailDoctors(r.doctors); });
-    }, []);
+        if (!form.appointmentDate) return;
+        getAvailableDoctors(form.appointmentDate).then(r => { if (r.success && r.doctors) setAvailDoctors(r.doctors); });
+    }, [form.appointmentDate]);
 
     const selectedDoc = availDoctors.find(d => d.name === form.doctorName);
 
@@ -339,6 +340,7 @@ const AppointmentModal = ({ patient, staffHospital, onClose, onSuccess }: {
                 patientUserId: patient.userId, patientId: patient.id, title,
                 appointmentDate: form.appointmentDate, appointmentTime: form.appointmentTime,
                 hospitalName: form.hospitalName, doctorName: form.doctorName || undefined,
+                doctorId: selectedDoc?.id,
                 notes: form.notes, appointmentType: form.appointmentType,
             });
             if (r.success) onSuccess();
@@ -369,18 +371,18 @@ const AppointmentModal = ({ patient, staffHospital, onClose, onSuccess }: {
         const [h, m] = slot.split(':').map(Number);
         const now = new Date();
         const curMins = now.getHours() * 60 + now.getMinutes();
-        return h * 60 + m <= curMins;
+        return h * 60 + m <= curMins || Boolean(selectedDoc?.bookedSlots?.includes(slot)) || (selectedDoc?.bookedToday ?? 0) >= 10;
     };
 
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm px-4">
-            <div className="bg-white rounded-3xl w-full max-w-md shadow-2xl border border-slate-100 max-h-[92vh] flex flex-col">
+            <div className="bg-white rounded-3xl w-full max-w-md shadow-2xl border border-slate-100 max-h-[92vh] flex flex-col overflow-hidden">
                 <div className="p-5 border-b border-slate-100 flex items-center justify-between shrink-0">
                     <div><h2 className="text-lg font-black text-slate-900">Schedule Appointment</h2>
                         <p className="text-xs text-slate-500 font-medium mt-0.5">For: <strong>{patient?.name || 'Patient'}</strong></p></div>
                     <button onClick={onClose} className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-xl"><X className="w-5 h-5" /></button>
                 </div>
-                <form onSubmit={handleSubmit} className="p-5 space-y-4 overflow-y-auto flex-1">
+                <form onSubmit={handleSubmit} className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-5 pr-4 [scrollbar-gutter:stable]">
                     <FormSelect id="appt-type" label="Appointment Type" value={form.appointmentType} onChange={(v: string) => set('appointmentType', v)} options={apptTypes} />
                     <FormField id="appt-date" label="Appointment Date *" type="date" placeholder="" value={form.appointmentDate} onChange={(v: string) => set('appointmentDate', v)} />
                     {/* Doctor Selector */}
@@ -402,7 +404,7 @@ const AppointmentModal = ({ patient, staffHospital, onClose, onSuccess }: {
                                         className={`py-2 text-xs font-bold rounded-xl border-2 transition-all ${disabled ? 'opacity-30 cursor-not-allowed bg-slate-50 text-slate-400 border-slate-100' :
                                             form.appointmentTime === slot ? 'bg-teal-600 text-white border-teal-600' :
                                                 'bg-white text-slate-600 border-slate-200 hover:border-teal-300 hover:text-teal-600'}`}>
-                                        {fmt12(slot)}
+                                        {selectedDoc?.bookedSlots?.includes(slot) || (selectedDoc?.bookedToday ?? 0) >= 10 ? 'Booked' : fmt12(slot)}
                                     </button>
                                 );
                             })}
