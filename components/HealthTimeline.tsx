@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { getTimelineEvents, addTimelineEvent } from '@/app/actions/timeline';
-import { bookPatientAppointment, getPatientAppointmentOptions } from '@/app/actions/appointments';
+import { bookPatientAppointment, getPatientAppointmentFilters, getPatientAppointmentOptions } from '@/app/actions/appointments';
 import DashboardNavbar from '@/components/DashboardNavbar';
 import Footer from '@/components/Footer';
 
@@ -37,6 +37,20 @@ type TimelineEvent = {
     isReport?: boolean;
     createdBy?: string | null;
 };
+
+type AppointmentDoctor = {
+    id: string;
+    name: string;
+    image: string | null;
+    specialization: string;
+    clinicName: string | null;
+    bookedSlots: string[];
+    bookedToday: number;
+};
+
+function normalizeDoctorSearch(query: string) {
+    return query.trim().replace(/^dr\.?\s*/i, '').trim();
+}
 
 export default function HealthTimeline({ user }: { user: any }) {
     const [events, setEvents] = useState<TimelineEvent[]>([]);
@@ -182,7 +196,7 @@ export default function HealthTimeline({ user }: { user: any }) {
                                                         }`}>
                                                         {event.status || 'Pending'}
                                                     </span>
-                                                    <span className="text-xs text-slate-400 font-medium capitalize">â€¢ {event.eventType}</span>
+                                                    <span className="text-xs text-slate-400 font-medium capitalize">• {event.eventType}</span>
                                                 </div>
                                             </div>
                                         </div>
@@ -382,7 +396,7 @@ function TimelineCard({ event }: { event: TimelineEvent }) {
                                 <span className="text-[10px] sm:text-sm font-bold text-slate-400 whitespace-nowrap">
                                     {new Date(event.eventDate).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}
                                 </span>
-                                <span className="text-slate-300">â€¢</span>
+                                <span className="text-slate-300">•</span>
                                 <span className="text-[10px] sm:text-xs font-bold uppercase text-slate-400 tracking-wider whitespace-nowrap">
                                     {event.eventType}
                                 </span>
@@ -672,39 +686,90 @@ function BookAppointmentModal({ isOpen, onClose, onSuccess }: { isOpen: boolean;
     const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
     const [hospital, setHospital] = useState('');
     const [specialty, setSpecialty] = useState('');
+    const [searchQuery, setSearchQuery] = useState('');
     const [doctorId, setDoctorId] = useState('');
     const [time, setTime] = useState('');
     const [issue, setIssue] = useState('Routine consultation');
     const [issueDetails, setIssueDetails] = useState('');
-    const [options, setOptions] = useState<any>(null);
+    const [filterOptions, setFilterOptions] = useState<{ hospitals: string[]; specialties: string[] }>({ hospitals: [], specialties: [] });
+    const [doctors, setDoctors] = useState<AppointmentDoctor[]>([]);
+    const [dailyCapacity, setDailyCapacity] = useState(10);
+    const [slots, setSlots] = useState<string[]>([]);
+    const [filterOptionsLoaded, setFilterOptionsLoaded] = useState(false);
     const [loading, setLoading] = useState(false);
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState('');
 
     useEffect(() => {
         if (!isOpen) return;
-        setLoading(true);
-        setError('');
-        getPatientAppointmentOptions(date).then(result => {
-            if (result.success) setOptions(result);
-            else setError(result.error || 'Unable to load doctors');
-        }).finally(() => setLoading(false));
-    }, [date, isOpen]);
+        let active = true;
+        getPatientAppointmentFilters()
+            .then(result => {
+                if (!active) return;
+                if (result.success) {
+                    setFilterOptions({ hospitals: result.hospitals, specialties: result.specialties });
+                } else {
+                    setError(result.error || 'Unable to load hospital and specialty filters');
+                }
+            })
+            .catch(() => {
+                if (active) setError('Unable to load hospital and specialty filters');
+            })
+            .finally(() => {
+                if (active) setFilterOptionsLoaded(true);
+            });
+        return () => { active = false; };
+    }, [isOpen]);
 
-    useEffect(() => {
+    const normalizedSearch = normalizeDoctorSearch(searchQuery);
+    const hasSearchCriteria = Boolean(normalizedSearch || hospital || specialty);
+    const clearDoctorSelection = (shouldLoad: boolean) => {
+        setDoctors([]);
         setDoctorId('');
         setTime('');
-    }, [hospital, specialty]);
+        setLoading(shouldLoad);
+        setError('');
+    };
+
+    useEffect(() => {
+        if (!isOpen || !hasSearchCriteria) return;
+
+        let active = true;
+        const timeout = setTimeout(() => {
+            setLoading(true);
+            setError('');
+            getPatientAppointmentOptions(date, {
+                search: normalizedSearch,
+                hospital,
+                specialty,
+            })
+                .then(result => {
+                    if (!active) return;
+                    if (result.success) {
+                        setDoctors(result.doctors);
+                        setDailyCapacity(result.dailyCapacity);
+                        setSlots(result.slots);
+                    } else {
+                        setError(result.error || 'Unable to load doctors');
+                    }
+                })
+                .catch(() => {
+                    if (active) setError('Unable to load doctors');
+                })
+                .finally(() => {
+                    if (active) setLoading(false);
+                });
+        }, normalizedSearch ? 250 : 0);
+
+        return () => {
+            active = false;
+            clearTimeout(timeout);
+        };
+    }, [date, hospital, specialty, normalizedSearch, hasSearchCriteria, isOpen]);
 
     if (!isOpen) return null;
-    const hospitals = [...new Set((options?.doctors || []).map((doctor: any) => doctor.clinicName).filter(Boolean))] as string[];
-    const specialties = [...new Set((options?.doctors || []).map((doctor: any) => doctor.specialization).filter(Boolean))] as string[];
-    const doctors = (options?.doctors || []).filter((doctor: any) =>
-        (!hospital || doctor.clinicName === hospital) && (!specialty || doctor.specialization === specialty)
-    );
-    const selectedDoctor = doctors.find((doctor: any) => doctor.id === doctorId);
+    const selectedDoctor = hasSearchCriteria ? doctors.find(doctor => doctor.id === doctorId) : undefined;
     const issues = ['Routine consultation', 'Follow-up', 'New symptoms', 'Medication review', 'Lab/report review', 'Other'];
-    const slots = options?.slots || [];
 
     const submit = async () => {
         if (!doctorId || !time || !issue || (issue === 'Other' && !issueDetails.trim())) {
@@ -724,7 +789,7 @@ function BookAppointmentModal({ isOpen, onClose, onSuccess }: { isOpen: boolean;
     };
 
     return (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
             <motion.div initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
                 <div className="flex shrink-0 items-center justify-between border-b border-slate-100 bg-teal-50/50 p-6">
                     <div><h3 className="text-xl font-black text-slate-900">Book an appointment</h3><p className="mt-1 text-sm font-medium text-slate-500">Choose a hospital, specialist, doctor, and an available slot.</p></div>
@@ -733,12 +798,127 @@ function BookAppointmentModal({ isOpen, onClose, onSuccess }: { isOpen: boolean;
                 <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-6 pr-5 [scrollbar-gutter:stable]">
                     {error && <div className="rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-sm font-bold text-red-600">{error}</div>}
                     <div className="grid gap-4 sm:grid-cols-3">
-                        <label className="text-sm font-bold text-slate-700">Date<input type="date" min={new Date().toISOString().split('T')[0]} value={date} onChange={event => setDate(event.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-medium outline-none focus:ring-2 focus:ring-teal-400" /></label>
-                        <label className="text-sm font-bold text-slate-700">Hospital<select value={hospital} onChange={event => setHospital(event.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-medium outline-none focus:ring-2 focus:ring-teal-400"><option value="">All hospitals</option>{hospitals.map(item => <option key={item} value={item}>{item}</option>)}</select></label>
-                        <label className="text-sm font-bold text-slate-700">Specialty<select value={specialty} onChange={event => setSpecialty(event.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-medium outline-none focus:ring-2 focus:ring-teal-400"><option value="">All specialties</option>{specialties.map(item => <option key={item} value={item}>{item}</option>)}</select></label>
+                        <label className="text-sm font-bold text-slate-700">
+                            Date
+                            <input
+                                type="date"
+                                min={new Date().toISOString().split('T')[0]}
+                                value={date}
+                                onChange={event => {
+                                    setDate(event.target.value);
+                                    clearDoctorSelection(hasSearchCriteria);
+                                }}
+                                className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-medium outline-none focus:ring-2 focus:ring-teal-400"
+                            />
+                        </label>
+                        <label className="text-sm font-bold text-slate-700">
+                            Hospital
+                            <select
+                                value={hospital}
+                                disabled={!filterOptionsLoaded}
+                                onChange={event => {
+                                    const nextHospital = event.target.value;
+                                    setHospital(nextHospital);
+                                    clearDoctorSelection(Boolean(normalizedSearch || nextHospital || specialty));
+                                }}
+                                className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-medium outline-none focus:ring-2 focus:ring-teal-400 disabled:cursor-wait disabled:opacity-60"
+                            >
+                                <option value="">{filterOptionsLoaded ? 'All hospitals' : 'Loading hospitals...'}</option>
+                                {filterOptions.hospitals.map(item => <option key={item} value={item}>{item}</option>)}
+                            </select>
+                        </label>
+                        <label className="text-sm font-bold text-slate-700">
+                            Specialty
+                            <select
+                                value={specialty}
+                                disabled={!filterOptionsLoaded}
+                                onChange={event => {
+                                    const nextSpecialty = event.target.value;
+                                    setSpecialty(nextSpecialty);
+                                    clearDoctorSelection(Boolean(normalizedSearch || hospital || nextSpecialty));
+                                }}
+                                className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-medium outline-none focus:ring-2 focus:ring-teal-400 disabled:cursor-wait disabled:opacity-60"
+                            >
+                                <option value="">{filterOptionsLoaded ? 'All specialties' : 'Loading specialties...'}</option>
+                                {filterOptions.specialties.map(item => <option key={item} value={item}>{item}</option>)}
+                            </select>
+                        </label>
                     </div>
-                    <div><p className="mb-2 text-sm font-black text-slate-800">Doctors {loading && <span className="font-medium text-slate-400">Loadingâ€¦</span>}</p><div className="grid gap-3 sm:grid-cols-2">{doctors.map((doctor: any) => <button key={doctor.id} type="button" onClick={() => { setDoctorId(doctor.id); setTime(''); }} className={`rounded-xl border p-4 text-left transition ${doctorId === doctor.id ? 'border-teal-400 bg-teal-50 ring-2 ring-teal-100' : 'border-slate-200 hover:border-teal-300'}`}><div className="flex items-center gap-3"><div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-teal-100 font-black text-teal-700">{doctor.image ? <img src={doctor.image} alt="" className="h-full w-full object-cover" /> : doctor.name?.slice(0, 2).toUpperCase()}</div><div className="min-w-0"><p className="truncate font-black text-slate-900">Dr. {doctor.name}</p><p className="mt-1 text-xs font-bold text-teal-600">{doctor.specialization}</p></div></div><p className="mt-1 text-xs text-slate-500">{doctor.clinicName || 'Hospital not listed'} Â· {doctor.bookedToday}/{options?.dailyCapacity ?? 10} booked today</p></button>)}{!loading && doctors.length === 0 && <p className="rounded-xl bg-slate-50 p-4 text-sm font-medium text-slate-500">No approved doctors match this hospital and specialty.</p>}</div></div>
-                    {selectedDoctor && <div><p className="mb-2 text-sm font-black text-slate-800">Available slots for Dr. {selectedDoctor.name}</p><div className="grid grid-cols-2 gap-2 sm:grid-cols-5">{slots.map((slot: string) => { const booked = selectedDoctor.bookedSlots.includes(slot) || selectedDoctor.bookedToday >= (options?.dailyCapacity ?? 10); return <button key={slot} type="button" disabled={booked} onClick={() => setTime(slot)} className={`rounded-lg border px-2 py-2 text-xs font-black ${booked ? 'cursor-not-allowed border-slate-100 bg-slate-100 text-slate-400 line-through' : time === slot ? 'border-teal-600 bg-teal-600 text-white' : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:border-teal-300'}`}>{slot} {booked ? 'Booked' : 'Available'}</button>; })}</div></div>}
+                    <label className="block text-sm font-bold text-slate-700">
+                        Search doctor by name
+                        <div className="relative mt-1.5">
+                            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                            <input
+                                type="search"
+                                value={searchQuery}
+                                onChange={event => {
+                                    const nextSearch = event.target.value;
+                                    setSearchQuery(nextSearch);
+                                    clearDoctorSelection(Boolean(normalizeDoctorSearch(nextSearch) || hospital || specialty));
+                                }}
+                                placeholder="Type a doctor's name"
+                                className="w-full rounded-xl border border-slate-200 py-2.5 pl-10 pr-3 font-medium outline-none focus:ring-2 focus:ring-teal-400"
+                            />
+                        </div>
+                        <span className="mt-1 block text-xs font-medium text-slate-500">Search by name, or choose a hospital or specialty to find doctors.</span>
+                    </label>
+                    <div>
+                        <p className="mb-2 text-sm font-black text-slate-800">
+                            Doctors {loading && <span className="font-medium text-slate-400">Searching...</span>}
+                        </p>
+                        <div className="grid gap-3 sm:grid-cols-2">
+                            {!hasSearchCriteria && (
+                                <p className="rounded-xl bg-slate-50 p-4 text-sm font-medium text-slate-500 sm:col-span-2">
+                                    Search by name or choose a hospital or specialty to load matching doctors.
+                                </p>
+                            )}
+                            {hasSearchCriteria && !loading && doctors.length === 0 && (
+                                <p className="rounded-xl bg-slate-50 p-4 text-sm font-medium text-slate-500 sm:col-span-2">
+                                    No approved doctors match your search and filters for this date.
+                                </p>
+                            )}
+                            {doctors.map(doctor => (
+                                <button
+                                    key={doctor.id}
+                                    type="button"
+                                    onClick={() => { setDoctorId(doctor.id); setTime(''); }}
+                                    className={`rounded-xl border p-4 text-left transition ${doctorId === doctor.id ? 'border-teal-400 bg-teal-50 ring-2 ring-teal-100' : 'border-slate-200 hover:border-teal-300'}`}
+                                >
+                                    <div className="flex items-center gap-3">
+                                        <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-teal-100 font-black text-teal-700">
+                                            {doctor.image ? <img src={doctor.image} alt="" className="h-full w-full object-cover" /> : doctor.name.slice(0, 2).toUpperCase()}
+                                        </div>
+                                        <div className="min-w-0">
+                                            <p className="truncate font-black text-slate-900">Dr. {doctor.name}</p>
+                                            <p className="mt-1 text-xs font-bold text-teal-600">{doctor.specialization}</p>
+                                        </div>
+                                    </div>
+                                    <p className="mt-1 text-xs text-slate-500">{doctor.clinicName || 'Hospital not listed'} · {doctor.bookedToday}/{dailyCapacity} booked on this date</p>
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                    {selectedDoctor && (
+                        <div>
+                            <p className="mb-2 text-sm font-black text-slate-800">Available slots for Dr. {selectedDoctor.name}</p>
+                            <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                                {slots.map(slot => {
+                                    const booked = selectedDoctor.bookedSlots.includes(slot) || selectedDoctor.bookedToday >= dailyCapacity;
+                                    return (
+                                        <button
+                                            key={slot}
+                                            type="button"
+                                            disabled={booked}
+                                            onClick={() => setTime(slot)}
+                                            className={`rounded-lg border px-2 py-2 text-xs font-black ${booked ? 'cursor-not-allowed border-slate-100 bg-slate-100 text-slate-400 line-through' : time === slot ? 'border-teal-600 bg-teal-600 text-white' : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:border-teal-300'}`}
+                                        >
+                                            {slot} {booked ? 'Booked' : 'Available'}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </div>
+                    )}
                     <div className="grid gap-4 sm:grid-cols-2"><label className="text-sm font-bold text-slate-700">Reason for visit<select value={issue} onChange={event => setIssue(event.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-medium outline-none focus:ring-2 focus:ring-teal-400">{issues.map(item => <option key={item}>{item}</option>)}</select></label>{issue === 'Other' ? <label className="text-sm font-bold text-slate-700">Describe the issue<input value={issueDetails} onChange={event => setIssueDetails(event.target.value)} placeholder="Type the issue" className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-medium outline-none focus:ring-2 focus:ring-teal-400" /></label> : <div className="rounded-xl bg-slate-50 p-3 text-xs font-medium text-slate-500">Your age and gender are taken securely from your patient profile and included for the doctor.</div>}</div>
                 </div>
                 <div className="flex justify-end gap-3 border-t border-slate-100 bg-slate-50/60 p-6"><button onClick={onClose} className="rounded-xl px-5 py-2.5 font-bold text-slate-600 hover:bg-white">Cancel</button><button onClick={submit} disabled={submitting} className="rounded-xl bg-teal-600 px-5 py-2.5 font-bold text-white shadow-lg shadow-teal-200 disabled:opacity-50">{submitting ? 'Bookingâ€¦' : 'Confirm appointment'}</button></div>
