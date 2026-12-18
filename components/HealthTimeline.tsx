@@ -19,13 +19,8 @@ import {
     ArrowRight
 } from 'lucide-react';
 import Link from 'next/link';
-<<<<<<< HEAD
-import { useRouter } from 'next/navigation';
-import { getTimelineEvents } from '@/app/actions/timeline';
-import { bookPatientAppointment, getPatientAppointmentOptions } from '@/app/actions/appointments';
-=======
 import { getTimelineEvents, addTimelineEvent } from '@/app/actions/timeline';
->>>>>>> 0d76d9a (ML and CNN by N)
+import { bookPatientAppointment, getPatientAppointmentOptions } from '@/app/actions/appointments';
 import DashboardNavbar from '@/components/DashboardNavbar';
 import Footer from '@/components/Footer';
 
