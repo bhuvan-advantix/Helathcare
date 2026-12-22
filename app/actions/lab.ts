@@ -7,13 +7,13 @@ import { cookies } from "next/headers";
 import bcrypt from "bcryptjs";
 import { revalidatePath } from "next/cache";
 import { extractAndSaveLabReportByPatientId } from "./labReports";
-import type { DocumentRoute } from "./documentRouter";
 
 const LAB_SESSION_COOKIE = "lab_session";
 
 // ─── Lab Auth ────────────────────────────────────────────────────────────────
 
 export async function labLogin(email: string, password: string): Promise<{ success: boolean; error?: string; labId?: string }> {
+    if (!allowSecurityAttempt(`lab:${email.trim().toLowerCase()}`)) return { success: false, error: "Too many login attempts. Try again later." };
     const [lab] = await db.select().from(labAccounts).where(eq(labAccounts.email, email)).limit(1);
     if (!lab) return { success: false, error: "No lab account found with this email." };
     if (!lab.isActive) return { success: false, error: "This lab account has been disabled. Contact admin." };
@@ -22,7 +22,7 @@ export async function labLogin(email: string, password: string): Promise<{ succe
     if (!valid) return { success: false, error: "Incorrect password." };
 
     const cookieStore = await cookies();
-    cookieStore.set(LAB_SESSION_COOKIE, lab.id, {
+    cookieStore.set(LAB_SESSION_COOKIE, createSignedSession(lab.id, "lab", 60 * 60 * 12), {
         httpOnly: true,
         secure: process.env.NODE_ENV === "production",
         sameSite: "lax",
@@ -40,7 +40,7 @@ export async function labLogout() {
 
 export async function getLabSession(): Promise<{ labId: string; labName: string; email: string } | null> {
     const cookieStore = await cookies();
-    const labId = cookieStore.get(LAB_SESSION_COOKIE)?.value;
+    const labId = readSignedSession(cookieStore.get(LAB_SESSION_COOKIE)?.value, "lab");
     if (!labId) return null;
 
     const [lab] = await db.select().from(labAccounts).where(eq(labAccounts.id, labId)).limit(1);

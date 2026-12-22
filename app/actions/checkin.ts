@@ -8,6 +8,7 @@ import { revalidatePath } from "next/cache";
 import { sendPreCheckinEmail, sendPostCheckinEmail } from "@/lib/email";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
+import { readSignedSession } from "@/lib/security/signed-session";
 
 // ─── Token Generator ──────────────────────────────────────────────────────────
 // Creates a URL-safe unique token tied to the appointment
@@ -337,7 +338,7 @@ export async function getCheckinsForPatient(patientId: string): Promise<{
             // Check if there is a valid staff cookie session instead
             const { cookies } = await import('next/headers');
             const cookieStore = await cookies();
-            const staffCookieId = cookieStore.get('staff_session')?.value;
+            const staffCookieId = readSignedSession(cookieStore.get('staff_session')?.value, 'staff');
             if (!staffCookieId) {
                 return { success: false, error: "Unauthorized. Only doctors and staff can view patient check-in history." };
             }
@@ -347,7 +348,7 @@ export async function getCheckinsForPatient(patientId: string): Promise<{
             const { eq: eqInner } = await import('drizzle-orm');
             const [staffRow] = await dbInner.select({ id: staffAccounts.id })
                 .from(staffAccounts)
-                .where(eqInner(staffAccounts.id, staffCookieId))
+                .where(and(eqInner(staffAccounts.id, staffCookieId), eqInner(staffAccounts.isActive, true)))
                 .limit(1);
             if (!staffRow) {
                 return { success: false, error: "Unauthorized." };

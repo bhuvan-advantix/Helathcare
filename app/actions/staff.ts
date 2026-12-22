@@ -11,6 +11,8 @@ import bcrypt from "bcryptjs";
 import { cookies } from "next/headers";
 import { v4 as uuidv4 } from "uuid";
 import { createPreCheckinAndSendEmail, createPostCheckinRecord } from "@/app/actions/checkin";
+import { createSignedSession, readSignedSession } from "@/lib/security/signed-session";
+import { allowSecurityAttempt } from "@/lib/security/rate-limit";
 
 const STAFF_SESSION_COOKIE = "staff_session";
 
@@ -20,6 +22,7 @@ export async function staffLogin(
     email: string,
     password: string
 ): Promise<{ success: boolean; error?: string }> {
+    if (!allowSecurityAttempt(`staff:${email.trim().toLowerCase()}`)) return { success: false, error: "Too many login attempts. Try again later." };
     const [account] = await db
         .select()
         .from(staffAccounts)
@@ -33,7 +36,7 @@ export async function staffLogin(
     if (!valid) return { success: false, error: "Invalid email or password." };
 
     const cookieStore = await cookies();
-    cookieStore.set(STAFF_SESSION_COOKIE, account.id, {
+    cookieStore.set(STAFF_SESSION_COOKIE, createSignedSession(account.id, "staff", 60 * 60 * 12), {
         httpOnly: true,
         secure: process.env.NODE_ENV === "production",
         sameSite: "lax",
@@ -51,7 +54,7 @@ export async function staffLogout(): Promise<void> {
 
 export async function getStaffSession(): Promise<typeof staffAccounts.$inferSelect | null> {
     const cookieStore = await cookies();
-    const sessionId = cookieStore.get(STAFF_SESSION_COOKIE)?.value;
+    const sessionId = readSignedSession(cookieStore.get(STAFF_SESSION_COOKIE)?.value, "staff");
     if (!sessionId) return null;
 
     const [account] = await db
@@ -701,7 +704,7 @@ export async function createStaffAccountAction(data: {
     phone?: string;
 }): Promise<{ success: boolean; error?: string }> {
     const cookieStore = await cookies();
-    const isAdmin = cookieStore.get("admin_session")?.value === "authenticated";
+    const isAdmin = readSignedSession(cookieStore.get("admin_session")?.value, "admin") !== null;
     if (!isAdmin) return { success: false, error: "Unauthorized" };
 
     const existing = await db
@@ -732,7 +735,7 @@ export async function toggleStaffAccountAction(
     isActive: boolean
 ): Promise<{ success: boolean; error?: string }> {
     const cookieStore = await cookies();
-    const isAdmin = cookieStore.get("admin_session")?.value === "authenticated";
+    const isAdmin = readSignedSession(cookieStore.get("admin_session")?.value, "admin") !== null;
     if (!isAdmin) return { success: false, error: "Unauthorized" };
 
     await db.update(staffAccounts).set({ isActive }).where(eq(staffAccounts.id, staffId));
@@ -744,7 +747,7 @@ export async function toggleStaffAccountAction(
 
 export async function getAllStaffAccounts(): Promise<typeof staffAccounts.$inferSelect[]> {
     const cookieStore = await cookies();
-    const isAdmin = cookieStore.get("admin_session")?.value === "authenticated";
+    const isAdmin = readSignedSession(cookieStore.get("admin_session")?.value, "admin") !== null;
     if (!isAdmin) return [];
 
     return db.select().from(staffAccounts).orderBy(desc(staffAccounts.createdAt));

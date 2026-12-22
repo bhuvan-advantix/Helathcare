@@ -1,6 +1,13 @@
 # Local oncology ML service
 
-Start from the repository root:
+From the repository root, install the service dependencies into the same Python
+environment you will use to start the service:
+
+```powershell
+python -m pip install -r ml-service/requirements.txt
+```
+
+Then start the service:
 
 ```powershell
 python -m uvicorn main:app --app-dir ml-service --host 127.0.0.1 --port 8000

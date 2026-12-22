@@ -124,19 +124,21 @@ export const authOptions: NextAuthOptions = {
                 token.isOnboarded = user.isOnboarded;
                 token.customId = user.customId;
             }
-            // Support updating session from client
-            if (trigger === "update" && session) {
-                if (session.isOnboarded !== undefined) {
-                    token.isOnboarded = session.isOnboarded;
-                }
-                if (session.role) {
-                    token.role = session.role;
-                }
-                if (session.name) {
-                    token.name = session.name;
-                }
-                if (session.customId) {
-                    token.customId = session.customId;
+            // Never trust privilege fields supplied by the client during a
+            // session update. Re-read role and account state from the DB.
+            if (trigger === "update" && token.id) {
+                const [currentUser] = await db.select({
+                    name: users.name,
+                    role: users.role,
+                    isOnboarded: users.isOnboarded,
+                    customId: users.customId,
+                    isBanned: users.isBanned,
+                }).from(users).where(eq(users.id, token.id as string)).limit(1);
+                if (currentUser && !currentUser.isBanned) {
+                    token.name = currentUser.name;
+                    token.role = currentUser.role;
+                    token.isOnboarded = currentUser.isOnboarded;
+                    token.customId = currentUser.customId;
                 }
             }
             return token;
