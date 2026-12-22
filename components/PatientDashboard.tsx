@@ -6,8 +6,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { cn } from '@/lib/utils';
 import { addMedication, stopMedication, restartMedication, updateMedication } from '@/app/actions/medications';
-import { uploadLabReport, getLabReports, deleteLabReport, processUploadedReport } from '@/app/actions/labReports';
-import { getCloudinarySignature } from '@/app/actions/cloudinarySignature';
+import { getLabReports, deleteLabReport } from '@/app/actions/labReports';
 import confetti from 'canvas-confetti';
 import { useRouter } from 'next/navigation';
 import { signOut } from "next-auth/react";
@@ -15,7 +14,6 @@ import {
     LayoutDashboard,
     Clock,
     Stethoscope,
-    UploadCloud,
     FileText,
     Pill,
     Activity,
@@ -1362,8 +1360,6 @@ export default function PatientDashboard({ data }: DashboardProps) {
 
     // Lab Reports State
     const [labReportsData, setLabReportsData] = useState<any[]>([]);
-    const [isUploading, setIsUploading] = useState(false);
-    const [uploadError, setUploadError] = useState('');
 
     const [confirmAction, setConfirmAction] = useState<{ type: 'stop' | 'resume'; id: string; name: string } | null>(null);
 
@@ -1402,68 +1398,6 @@ export default function PatientDashboard({ data }: DashboardProps) {
         const result = await getLabReports(user.id);
         if (result.success && result.reports) {
             setLabReportsData(result.reports);
-        }
-    };
-
-    const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
-        const file = event.target.files?.[0];
-        if (!file) return;
-
-        // Basic validation
-        if (file.type !== 'application/pdf') {
-            setUploadError('Only PDF files are supported');
-            // Reset input
-            event.target.value = '';
-            return;
-        }
-
-        setIsUploading(true);
-        setUploadError('');
-
-        try {
-            // 1. Get Signature for Secure Client-Side Upload
-            const { signature, timestamp, cloudName, apiKey } = await getCloudinarySignature();
-            if (!cloudName || !apiKey) throw new Error("Cloud config missing on server");
-
-            // 2. Upload directly to Cloudinary (Bypassing Vercel Limit)
-            const formData = new FormData();
-            formData.append('file', file);
-            formData.append('api_key', apiKey!);
-            formData.append('timestamp', timestamp.toString());
-            formData.append('signature', signature);
-            formData.append('folder', 'lab_reports');
-            formData.append('type', 'upload'); // Explicitly set as public upload
-            formData.append('access_mode', 'public'); // Force public access
-
-            // Use 'raw' resource type for PDFs if 'auto' fails, but 'auto' usually works. 
-            // However, specialized PDFs sometimes need 'image' or 'raw'. Cloudinary 'auto' is safest.
-            const response = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/auto/upload`, {
-                method: 'POST',
-                body: formData
-            });
-
-            if (!response.ok) {
-                const errorData = await response.json();
-                throw new Error(errorData.error?.message || 'Cloudinary upload failed');
-            }
-
-            const data = await response.json();
-            const secureUrl = data.secure_url;
-
-            // 3. Process on Server (AI Extraction & DB Save)
-            const result = await processUploadedReport(secureUrl, user.id, file.name, file.size);
-
-            if (result.success) {
-                router.push(`/labreports/${result.reportId}`);
-            } else {
-                setUploadError(result.error || 'Processing failed');
-            }
-        } catch (error: any) {
-            console.error('Upload Process Error:', error);
-            setUploadError(error.message || 'Failed to upload/process file');
-        } finally {
-            setIsUploading(false);
-            event.target.value = '';
         }
     };
 
@@ -2041,7 +1975,7 @@ export default function PatientDashboard({ data }: DashboardProps) {
                             <motion.div
                                 variants={itemVariants}
                                 id="section-medications"
-                                className="lg:col-span-2 bg-white rounded-[2rem] p-8 border border-slate-100 shadow-sm relative overflow-hidden"
+                                className="lg:col-span-3 bg-white rounded-[2rem] p-8 border border-slate-100 shadow-sm relative overflow-hidden"
                             >
                                 <div className="flex justify-between items-center mb-6 gap-4">
                                     <h2 className="text-xl font-bold text-slate-900 leading-tight">Current Medications</h2>
@@ -2190,59 +2124,6 @@ export default function PatientDashboard({ data }: DashboardProps) {
                                 </div>
                             </motion.div>
 
-                            {/* Upload Health Reports (Moved Right) */}
-                            <motion.div
-                                variants={itemVariants}
-                                className="bg-white rounded-[2rem] p-8 border border-slate-100 shadow-sm flex flex-col"
-                            >
-                                <h2 className="text-xl font-bold text-slate-900 mb-6">Upload Lab Reports</h2>
-                                <label
-                                    htmlFor="lab-report-upload"
-                                    className="flex-grow flex flex-col items-center justify-center border-2 border-dashed border-slate-200 rounded-2xl bg-slate-50/50 p-6 min-h-[200px] hover:bg-slate-50 transition-colors cursor-pointer group"
-                                >
-                                    <input
-                                        id="lab-report-upload"
-                                        type="file"
-                                        accept="application/pdf"
-                                        onChange={handleFileUpload}
-                                        disabled={isUploading}
-                                        className="hidden"
-                                    />
-                                    {isUploading ? (
-                                        <>
-                                            <div className="w-12 h-12 border-4 border-teal-200 border-t-teal-600 rounded-full animate-spin mb-4" />
-                                            <p className="text-sm font-bold text-teal-600">Processing PDF...</p>
-                                            <p className="text-xs text-slate-400 mt-1">Extracting lab data</p>
-                                        </>
-                                    ) : (
-                                        <>
-                                            <div className="w-12 h-12 bg-white rounded-xl shadow-sm flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
-                                                <UploadCloud className="w-6 h-6 text-teal-500" />
-                                            </div>
-                                            <p className="text-sm font-medium text-slate-700 text-center mb-1">Click to upload your lab reports</p>
-                                            <p className="text-xs text-slate-400 text-center mb-4">Supported format: PDF only</p>
-                                            <span className="px-4 py-2 bg-teal-50 text-teal-700 text-sm font-bold rounded-lg hover:bg-teal-100 transition-colors">
-                                                Browse Files
-                                            </span>
-                                        </>
-                                    )}
-                                    {uploadError && (
-                                        <div
-                                            role="alert"
-                                            className="mt-4 w-full max-w-full min-w-0 p-3 bg-red-50 text-red-600 text-sm font-medium rounded-lg flex items-center gap-2"
-                                            onClick={(event) => {
-                                                event.preventDefault();
-                                                event.stopPropagation();
-                                            }}
-                                        >
-                                            <AlertCircle className="w-4 h-4 shrink-0" />
-                                            <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-                                                {uploadError}
-                                            </span>
-                                        </div>
-                                    )}
-                                </label>
-                            </motion.div>
                         </div>
 
 

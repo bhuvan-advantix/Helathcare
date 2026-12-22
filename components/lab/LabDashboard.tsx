@@ -6,6 +6,7 @@ import SessionTimeoutGuard from '@/components/SessionTimeoutGuard';
 import { useState, useTransition, useEffect } from 'react';
 import { FlaskConical, Search, User, Droplet, MapPin, Upload, CheckCircle, LogOut, AlertCircle, X, FileText, Phone, Syringe, BadgeCheck, CheckCheck, RefreshCw } from 'lucide-react';
 import { searchPatientForLab, labLogout, labUploadReport } from '@/app/actions/lab';
+import { validateMedicalFile } from '@/app/actions/documentRouter';
 import { getLabOrdersForPatient, markLabOrdersPaid } from '@/app/actions/labOrders';
 import { useRouter } from 'next/navigation';
 
@@ -171,6 +172,10 @@ export default function LabDashboard({ session }: { session: LabSession }) {
         if (!file || !patient) return;
         setUploading(true); setUploadStatus('idle'); setUploadMessage('');
         try {
+            const validation = await validateMedicalFile(file);
+            if (!validation.success || !validation.route) {
+                throw new Error(validation.error || 'This file is not a valid medical document.');
+            }
             const sigRes = await fetch('/api/cloudinary-signature', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ folder: `lab-reports/${patient.patientId}` }),
@@ -183,7 +188,15 @@ export default function LabDashboard({ session }: { session: LabSession }) {
             const uploadRes = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/raw/upload`, { method: 'POST', body: fd });
             if (!uploadRes.ok) throw new Error('Cloudinary upload failed.');
             const uploadData = await uploadRes.json();
-            const saveResult = await labUploadReport({ patientId: patient.patientId, cloudinaryUrl: uploadData.secure_url, fileName: file.name, fileSize: file.size, labName: session.labName });
+            const saveResult = await labUploadReport({
+                patientId: patient.patientId,
+                cloudinaryUrl: uploadData.secure_url,
+                fileName: file.name,
+                fileSize: file.size,
+                labName: session.labName,
+                documentRoute: validation.route,
+                sourceMimeType: file.type,
+            });
             if (saveResult.success) {
                 setUploadStatus('success');
                 setUploadMessage(`✓ Report uploaded for ${patient.name}! It will appear in patient's profile.`);
@@ -331,7 +344,7 @@ export default function LabDashboard({ session }: { session: LabSession }) {
                             </h4>
 
                             <label className="block cursor-pointer">
-                                <input type="file" accept=".pdf" className="hidden" onChange={e => { setFile(e.target.files?.[0] || null); setUploadStatus('idle'); setUploadMessage(''); }} />
+                                <input type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.txt,.csv,.xls,.xlsx,.jpg,.jpeg,.png,.dcm,.dicom" className="hidden" onChange={e => { setFile(e.target.files?.[0] || null); setUploadStatus('idle'); setUploadMessage(''); }} />
                                 <div className={`border-2 border-dashed rounded-xl p-5 sm:p-8 text-center transition-all ${file ? 'border-teal-400 bg-teal-50' : 'border-slate-200 hover:border-teal-300 hover:bg-slate-50'}`}>
                                     {file ? (
                                         <div className="flex items-center justify-center gap-2 sm:gap-3 text-teal-700">
@@ -345,7 +358,7 @@ export default function LabDashboard({ session }: { session: LabSession }) {
                                         <>
                                             <Upload className="w-6 h-6 sm:w-8 sm:h-8 text-slate-300 mx-auto mb-1.5 sm:mb-2" />
                                             <p className="text-xs sm:text-sm font-bold text-slate-500">Tap to select PDF</p>
-                                            <p className="text-[10px] sm:text-xs text-slate-400 mt-0.5">PDF files only</p>
+                                            <p className="text-[10px] sm:text-xs text-slate-400 mt-0.5">PDF, Office, spreadsheet, image, and CT files</p>
                                         </>
                                     )}
                                 </div>

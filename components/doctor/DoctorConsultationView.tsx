@@ -11,6 +11,7 @@ import { useRouter } from 'next/navigation';
 import { finishConsultation, appendPatientClinicalContext, savePrescription } from '@/app/actions/consultation';
 import { saveDiagnostic } from '@/app/actions/diagnostic';
 import { processReportUploadedByDoctor } from '@/app/actions/labReports';
+import { validateMedicalFile } from '@/app/actions/documentRouter';
 import { getCloudinarySignature } from '@/app/actions/cloudinarySignature';
 import { addLabOrders } from '@/app/actions/labOrders';
 import PrintPrescription from './PrintPrescription';
@@ -545,14 +546,13 @@ export default function DoctorConsultationView({
     const handleLabUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
         const file = event.target.files?.[0];
         if (!file) return;
-        if (file.type !== 'application/pdf') {
-            setUploadError('Only PDF files are supported');
-            event.target.value = '';
-            return;
-        }
         setIsUploadingLab(true);
         setUploadError('');
         try {
+            const validation = await validateMedicalFile(file);
+            if (!validation.success || !validation.route) {
+                throw new Error(validation.error || 'This file is not a valid medical document.');
+            }
             // 1. Get cloudinary signature
             const { signature, timestamp, cloudName, apiKey } = await getCloudinarySignature();
             if (!cloudName || !apiKey) throw new Error('Cloud config missing');
@@ -587,7 +587,9 @@ export default function DoctorConsultationView({
                 file.name,
                 file.size,
                 clinicName || undefined,
-                labNote.trim() || undefined
+                labNote.trim() || undefined,
+                validation.route,
+                file.type
             );
 
             if (result.success) {
@@ -2034,14 +2036,14 @@ export default function DoctorConsultationView({
                                 : 'border-teal-200 bg-teal-50/50 text-teal-600 hover:bg-teal-100 hover:border-teal-400'
                                 }`}>
                                 {isUploadingLab ? (
-                                    <><Loader2 className="w-4 h-4 animate-spin" /> Processing PDF with AI...</>
+                                    <><Loader2 className="w-4 h-4 animate-spin" /> Processing medical file...</>
                                 ) : (
-                                    <><Upload className="w-4 h-4" /> Select PDF File</>
+                                    <><Upload className="w-4 h-4" /> Select medical file</>
                                 )}
                                 <input
                                     ref={labFileRef}
                                     type="file"
-                                    accept=".pdf"
+                                    accept=".pdf,.doc,.docx,.ppt,.pptx,.txt,.csv,.xls,.xlsx,.jpg,.jpeg,.png,.dcm,.dicom"
                                     disabled={isUploadingLab}
                                     onChange={handleLabUpload}
                                     className="hidden"
