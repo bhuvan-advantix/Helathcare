@@ -3,13 +3,17 @@
 import { db } from "@/db";
 import {
     users, patients, doctors, supportTickets, labAccounts,
-    doctorPatientRelations, medications, labReports, timelineEvents
+    doctorPatientRelations, medications, labReports, timelineEvents, interoperabilitySettings
 } from "@/db/schema";
 import { eq, desc, and, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import bcrypt from "bcryptjs";
 import { cookies } from "next/headers";
 import { extractAndSaveLabReportByPatientId } from "./labReports";
+import { createSignedSession, readSignedSession } from "@/lib/security/signed-session";
+import { allowSecurityAttempt } from "@/lib/security/rate-limit";
+import { isInteroperabilityStandard } from "@/lib/interoperability/config";
+import type { InteroperabilityStandard } from "@/lib/interoperability/types";
 
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL;
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
@@ -21,11 +25,18 @@ export async function adminLogin(email: string, password: string): Promise<{ suc
     if (!ADMIN_EMAIL || !ADMIN_PASSWORD) {
         return { success: false, error: "Admin credentials not configured. Set ADMIN_EMAIL and ADMIN_PASSWORD in environment variables." };
     }
-    if (email !== ADMIN_EMAIL || password !== ADMIN_PASSWORD) {
+    if (!allowSecurityAttempt(`admin:${email.trim().toLowerCase()}`)) {
+        return { success: false, error: "Too many login attempts. Try again later." };
+    }
+    const adminPasswordHash = process.env.ADMIN_PASSWORD_HASH;
+    const passwordValid = adminPasswordHash
+        ? await bcrypt.compare(password, adminPasswordHash)
+        : password === ADMIN_PASSWORD;
+    if (email.trim().toLowerCase() !== ADMIN_EMAIL.trim().toLowerCase() || !passwordValid) {
         return { success: false, error: "Invalid admin credentials." };
     }
     const cookieStore = await cookies();
-    cookieStore.set(ADMIN_SESSION_COOKIE, "authenticated", {
+    cookieStore.set(ADMIN_SESSION_COOKIE, createSignedSession("admin", "admin", 60 * 60 * 8), {
         httpOnly: true,
         secure: process.env.NODE_ENV === "production",
         sameSite: "lax",
@@ -42,7 +53,41 @@ export async function adminLogout() {
 
 export async function checkAdminSession(): Promise<boolean> {
     const cookieStore = await cookies();
-    return cookieStore.get(ADMIN_SESSION_COOKIE)?.value === "authenticated";
+    return Boolean(readSignedSession(cookieStore.get(ADMIN_SESSION_COOKIE)?.value, "admin"));
+}
+
+export async function getInteroperabilitySetting(): Promise<{ activeStandard: InteroperabilityStandard }> {
+    const [setting] = await db.select().from(interoperabilitySettings).limit(1);
+    return {
+        activeStandard: setting && isInteroperabilityStandard(setting.activeStandard)
+            ? setting.activeStandard
+            : 'internal',
+    };
+}
+
+export async function updateInteroperabilitySetting(standard: string): Promise<{ success: boolean; error?: string }> {
+    if (!await checkAdminSession()) return { success: false, error: 'Unauthorized' };
+    const normalized = standard.trim().toLowerCase();
+    if (!isInteroperabilityStandard(normalized)) return { success: false, error: 'Invalid interoperability standard.' };
+
+    const now = new Date();
+    const existing = await db.select({ id: interoperabilitySettings.id }).from(interoperabilitySettings).limit(1);
+    if (existing[0]) {
+        await db.update(interoperabilitySettings).set({
+            activeStandard: normalized,
+            updatedBy: 'admin',
+            updatedAt: now,
+        }).where(eq(interoperabilitySettings.id, existing[0].id));
+    } else {
+        await db.insert(interoperabilitySettings).values({
+            id: 'global',
+            activeStandard: normalized,
+            updatedBy: 'admin',
+            updatedAt: now,
+        });
+    }
+    revalidatePath('/admin/dashboard');
+    return { success: true };
 }
 
 // ─── Full Stats ───────────────────────────────────────────────────────────────

@@ -9,13 +9,14 @@ import {
     BarChart3, Hourglass, Ban, Plus, Building2, FileText, Pill, Activity,
     ChevronDown, ChevronUp, Eye, CheckCircle, XCircle, ShieldOff, Clock,
     AlertTriangle, X, EyeOff, Upload, Heart, LayoutDashboard, UserCircle,
-    CalendarDays, TestTube2, MapPin, Siren, Loader2
+    CalendarDays, TestTube2, MapPin, Siren, Loader2, Settings
 } from 'lucide-react';
 import {
     approveDoctorAction, rejectDoctorAction, banUserAction, unbanUserAction,
     updateTicketStatusAction, createLabAccountAction, toggleLabAccountAction,
     adminLogout, adminUploadLabReport
 } from '@/app/actions/admin';
+import { updateInteroperabilitySetting } from '@/app/actions/admin';
 import {
     createStaffAccountAction, toggleStaffAccountAction, getAllStaffAccounts
 } from '@/app/actions/staff';
@@ -24,6 +25,7 @@ import { useRouter } from 'next/navigation';
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface AdminData {
     stats: { patientCount: number; doctorCount: number; pendingDoctors: number; bannedUsers: number; openTickets: number; labCount: number; totalMeds: number; totalLabReports: number; staffCount: number; };
+    interoperabilityStandard: 'internal' | 'abdm' | 'fhir';
     doctors: any[]; patients: any[]; tickets: any[]; labs: any[]; staff: any[];
 }
 
@@ -527,6 +529,7 @@ export default function AdminDashboard({ data }: { data: AdminData }) {
         { id: 'tickets', label: 'Tickets', count: data.stats.openTickets, icon: TicketCheck },
         { id: 'labs', label: 'Lab Accounts', icon: FlaskConical },
         { id: 'staff', label: 'Staff Accounts', icon: ShieldCheck },
+        { id: 'settings', label: 'Standards', icon: Settings },
     ];
 
     const filteredTickets = ticketFilter === 'all' ? data.tickets : data.tickets.filter((t: any) => t.status === ticketFilter);
@@ -670,7 +673,49 @@ export default function AdminDashboard({ data }: { data: AdminData }) {
                         )}
                     </div>
                 )}
+
+                {activeTab === 'settings' && <InteroperabilitySettingsTab activeStandard={data.interoperabilityStandard} refresh={refresh} />}
             </main>
+        </div>
+    );
+}
+
+function InteroperabilitySettingsTab({ activeStandard, refresh }: { activeStandard: AdminData['interoperabilityStandard']; refresh: () => void }) {
+    const [selected, setSelected] = useState(activeStandard);
+    const [isPending, startTransition] = useTransition();
+    const [message, setMessage] = useState('');
+
+    const save = () => startTransition(async () => {
+        setMessage('');
+        const result = await updateInteroperabilitySetting(selected);
+        if (!result.success) setMessage(result.error || 'Unable to update the standard.');
+        else { setMessage('Standard updated successfully.'); refresh(); }
+    });
+
+    return (
+        <div className="max-w-2xl space-y-4">
+            <div>
+                <h2 className="text-2xl font-black text-slate-900">Interoperability Standard</h2>
+                <p className="text-slate-500 text-sm">Choose the standard used by the interoperability switching layer.</p>
+            </div>
+            <div className="bg-white rounded-2xl border-2 border-slate-100 p-6 shadow-sm space-y-5">
+                <label className="block text-sm font-black text-slate-700" htmlFor="interoperability-standard">Active standard</label>
+                <select
+                    id="interoperability-standard"
+                    value={selected}
+                    onChange={(event) => setSelected(event.target.value as AdminData['interoperabilityStandard'])}
+                    className="w-full rounded-xl border-2 border-slate-200 px-4 py-3 text-sm font-bold text-slate-700 focus:border-teal-500 focus:outline-none"
+                >
+                    <option value="internal">Internal</option>
+                    <option value="abdm">ABDM FHIR R4</option>
+                    <option value="fhir">Generic FHIR R4</option>
+                </select>
+                <p className="text-xs text-slate-500">Changing this setting affects future interoperability exports only. Existing patient and medical records are not converted or modified.</p>
+                {message && <p className={`text-sm font-bold ${message.includes('successfully') ? 'text-emerald-700' : 'text-red-600'}`}>{message}</p>}
+                <button type="button" disabled={isPending} onClick={save} className="rounded-xl bg-teal-600 px-5 py-3 text-sm font-black text-white hover:bg-teal-700 disabled:opacity-50">
+                    {isPending ? 'Saving...' : 'Save standard'}
+                </button>
+            </div>
         </div>
     );
 }

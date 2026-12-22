@@ -3,6 +3,7 @@ import { db } from "@/db";
 import { users } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import bcrypt from "bcryptjs";
+import { allowSecurityAttempt } from "@/lib/security/rate-limit";
 
 export async function POST(req: NextRequest) {
     try {
@@ -15,6 +16,10 @@ export async function POST(req: NextRequest) {
                 { error: "Email, password, and role are required" },
                 { status: 400 }
             );
+        }
+
+        if (!allowSecurityAttempt(`signup:${String(email).trim().toLowerCase()}`, 5, 60 * 60 * 1000)) {
+            return NextResponse.json({ error: "Too many signup attempts. Try again later." }, { status: 429 });
         }
 
         if (password.length < 6) {

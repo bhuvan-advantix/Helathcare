@@ -7,6 +7,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
+import { readSignedSession } from "@/lib/security/signed-session";
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -24,20 +25,20 @@ async function getDoctorName(): Promise<string> {
 
 async function getStaffSession(): Promise<{ staffId: string; staffName: string } | null> {
     const cookieStore = await cookies();
-    const staffId = cookieStore.get("staff_session")?.value;
+    const staffId = readSignedSession(cookieStore.get("staff_session")?.value, "staff");
     if (!staffId) return null;
     const [staff] = await db.select({ id: staffAccounts.id, staffName: staffAccounts.staffName })
-        .from(staffAccounts).where(eq(staffAccounts.id, staffId)).limit(1);
+        .from(staffAccounts).where(and(eq(staffAccounts.id, staffId), eq(staffAccounts.isActive, true))).limit(1);
     if (!staff || !staff.staffName) return null;
     return { staffId: staff.id, staffName: staff.staffName };
 }
 
 async function getLabSession(): Promise<{ labId: string; labName: string } | null> {
     const cookieStore = await cookies();
-    const labId = cookieStore.get("lab_session")?.value;
+    const labId = readSignedSession(cookieStore.get("lab_session")?.value, "lab");
     if (!labId) return null;
     const [lab] = await db.select({ id: labAccounts.id, labName: labAccounts.labName })
-        .from(labAccounts).where(eq(labAccounts.id, labId)).limit(1);
+        .from(labAccounts).where(and(eq(labAccounts.id, labId), eq(labAccounts.isActive, true))).limit(1);
     if (!lab) return null;
     return { labId: lab.id, labName: lab.labName };
 }

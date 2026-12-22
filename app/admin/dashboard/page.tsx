@@ -1,4 +1,4 @@
-import { checkAdminSession, getAdminStats } from '@/app/actions/admin';
+import { checkAdminSession, getAdminStats, getInteroperabilitySetting } from '@/app/actions/admin';
 import { getAllStaffAccounts } from '@/app/actions/staff';
 import { redirect } from 'next/navigation';
 import AdminDashboard from '@/components/admin/AdminDashboard';
@@ -11,11 +11,12 @@ export default async function AdminDashboardPage() {
     const isAdmin = await checkAdminSession();
     if (!isAdmin) redirect('/admin');
 
-    const [data, staff] = await Promise.all([
+    const [data, staff, interoperability] = await Promise.all([
         getAdminStats(),
         getAllStaffAccounts(),
+        getInteroperabilitySetting(),
     ]);
     if (!data) redirect('/admin');
 
-    return <AdminDashboard data={{ ...data, staff, stats: { ...data.stats, staffCount: staff.length } }} />;
+    return <AdminDashboard data={{ ...data, staff, interoperabilityStandard: interoperability.activeStandard, stats: { ...data.stats, staffCount: staff.length } }} />;
 }

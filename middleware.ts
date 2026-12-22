@@ -45,7 +45,9 @@ export default withAuth(
                 role = user.role || role;
                 isOnboarded = user.isOnboarded ?? isOnboarded;
             } catch (_) {
-                // DB check failed - allow through (don't block on DB errors)
+                // Protected healthcare routes fail closed when the authorization
+                // check cannot be completed.
+                return NextResponse.redirect(new URL('/login?error=SecurityCheck', req.url));
             }
         }
 
