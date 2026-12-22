@@ -11,6 +11,7 @@ import { uploadPdfToCloudinary, deletePdfFromCloudinary, extractPublicIdFromUrl 
 import { v2 as cloudinary } from 'cloudinary';
 import { generateGeminiText } from '@/lib/gemini';
 import { createHash } from 'crypto';
+import type { DocumentRoute } from './documentRouter';
 
 // Ensure Cloudinary is configured
 cloudinary.config({
@@ -61,7 +62,7 @@ function selectRelevantReportText(markdown: string, maxChars = 12000): string {
     return (relevant || markdown).slice(0, maxChars);
 }
 
-async function extractLabDataWithAI(buffer: Buffer): Promise<{
+async function extractLabDataWithAI(buffer: Buffer, sourceFileName = 'report.pdf', sourceMimeType = 'application/pdf'): Promise<{
     reportDate: string | null;
     labName: string | null;
     patientName: string | null;
@@ -97,7 +98,7 @@ async function extractLabDataWithAI(buffer: Buffer): Promise<{
         // Convert Buffer to File for LlamaParse (Vercel-compatible)
         // Using File constructor instead of Blob for better serverless compatibility
         const uint8Array = new Uint8Array(buffer);
-        const file = new File([uint8Array], 'report.pdf', { type: 'application/pdf' });
+        const file = new File([uint8Array], sourceFileName, { type: sourceMimeType || 'application/octet-stream' });
 
         const result = await parser.parseFile(file);
         const rawMarkdown = result.markdown;
@@ -272,8 +273,10 @@ export async function extractAndSaveLabReportByPatientId(data: {
     fileName: string;
     fileSize: number;
     labNameOverride?: string | null; // e.g. lab's own name passed from Lab Dashboard
+    documentRoute?: DocumentRoute;
+    sourceMimeType?: string;
 }): Promise<{ success: boolean; reportId?: string; error?: string }> {
-    const { patientId, cloudinaryUrl, fileName, fileSize, labNameOverride } = data;
+    const { patientId, cloudinaryUrl, fileName, fileSize, labNameOverride, documentRoute, sourceMimeType } = data;
 
     console.log('[extractAndSaveLabReportByPatientId] Starting for patientId:', patientId);
 
@@ -299,7 +302,19 @@ export async function extractAndSaveLabReportByPatientId(data: {
         return { success: false, error: `Failed to download PDF: ${fetchErr.message}` };
     }
 
-    // 3. Run LlamaParse + Mistral AI extraction
+    // 3. Route CT images to the local CNN; text documents use the existing extractor.
+    let routedCtPrediction: any = null;
+    if (documentRoute === 'ct-image') {
+        try {
+            const form = new FormData();
+            form.append('file', new Blob([new Uint8Array(buffer).buffer as ArrayBuffer], { type: sourceMimeType || 'image/png' }), fileName);
+            const response = await fetch(`${process.env.ML_SERVICE_URL || 'http://127.0.0.1:8000'}/predict-ct`, { method: 'POST', body: form });
+            if (response.ok) routedCtPrediction = await response.json();
+        } catch (predictionError) {
+            console.warn('[extractAndSaveLabReportByPatientId] CT prediction failed:', predictionError);
+        }
+    }
+
     let extractionResult: {
         reportDate: string | null;
         labName: string | null;
@@ -310,7 +325,11 @@ export async function extractAndSaveLabReportByPatientId(data: {
         rawText: string;
     };
     try {
-        extractionResult = await extractLabDataWithAI(buffer);
+        extractionResult = documentRoute === 'ct-image'
+            ? { reportDate: null, labName: null, patientName: null, doctorName: null, testResults: [], metadata: {}, rawText: 'CT image routed to the local CNN model.' }
+            : documentRoute === 'medical-image-review'
+                ? { reportDate: null, labName: null, patientName: null, doctorName: null, testResults: [], metadata: {}, rawText: 'Medical image requires modality review before model processing.' }
+            : await extractLabDataWithAI(buffer, fileName, sourceMimeType);
         console.log('[extractAndSaveLabReportByPatientId] AI extraction complete, tests found:', extractionResult.testResults?.length ?? 0);
     } catch (aiErr: any) {
         console.warn('[extractAndSaveLabReportByPatientId] AI extraction failed, saving with empty data:', aiErr.message);
@@ -339,7 +358,14 @@ export async function extractAndSaveLabReportByPatientId(data: {
             labName: finalLabName,
             patientName,
             doctorName,
-            extractedData: { results: testResults, metadata } as any,
+            extractedData: {
+                results: testResults,
+                metadata: {
+                    ...metadata,
+                    routing: { route: documentRoute || 'medical-document', sourceMimeType },
+                    ctPrediction: routedCtPrediction,
+                },
+            } as any,
             rawText: extractionResult.rawText,
             fileSize,
             pageCount: 1,
@@ -682,6 +708,22 @@ export async function runOncologyDemoPrediction(reportId: string) {
 
         const report = reportResult.report as any;
         const extracted = report.extractedData || {};
+        const routedType = extracted.metadata?.routing?.route;
+        const looksLikeImage = /\.(jpe?g|png|dcm|dicom)$/i.test(report.fileName || '');
+        if ((routedType && routedType !== 'medical-document') || (!routedType && looksLikeImage)) {
+            return {
+                success: false,
+                error: 'This file is an image or non-document upload and is not eligible for report-analysis cancer prediction. Use the CT/image model or upload a valid medical report.',
+            };
+        }
+
+        const resultsList = Array.isArray(extracted) ? extracted : (extracted.results || []);
+        if (resultsList.length === 0 && !(report.rawText && String(report.rawText).trim().length > 0)) {
+            return {
+                success: false,
+                error: 'No features extracted from this report. Please re-extract parameters from the Lab Portal before running ML prediction.',
+            };
+        }
         // Search every nested parser field and the original extracted text. Some
         // reports put observations in metadata rather than in test results.
         const reportJson = `${JSON.stringify(extracted)} ${report.rawText || ''}`.toLowerCase();
@@ -1260,7 +1302,9 @@ export async function processReportUploadedByDoctor(
     originalFileName: string,
     fileSize: number,
     hospitalName?: string,
-    doctorNote?: string
+    doctorNote?: string,
+    documentRoute?: DocumentRoute,
+    sourceMimeType?: string
 ) {
     try {
         // Verify patient exists
@@ -1290,10 +1334,25 @@ export async function processReportUploadedByDoctor(
             return { success: false, error: `Failed to fetch uploaded file: ${fetchError.message}` };
         }
 
-        // Run AI extraction on the PDF
+        // Route CT images to the local CNN; text documents use the existing extractor.
         let extractionResult;
+        let routedCtPrediction: any = null;
+        if (documentRoute === 'ct-image') {
+            try {
+                const form = new FormData();
+                form.append('file', new Blob([new Uint8Array(buffer).buffer as ArrayBuffer], { type: sourceMimeType || 'image/png' }), originalFileName);
+                const predictionResponse = await fetch(`${process.env.ML_SERVICE_URL || 'http://127.0.0.1:8000'}/predict-ct`, { method: 'POST', body: form });
+                if (predictionResponse.ok) routedCtPrediction = await predictionResponse.json();
+            } catch (predictionError) {
+                console.warn('CT prediction failed during doctor upload:', predictionError);
+            }
+        }
         try {
-            extractionResult = await extractLabDataWithAI(buffer);
+            extractionResult = documentRoute === 'ct-image'
+                ? { reportDate: null, labName: null, patientName: null, doctorName: null, testResults: [], metadata: {}, rawText: 'CT image routed to the local CNN model.' }
+                : documentRoute === 'medical-image-review'
+                    ? { reportDate: null, labName: null, patientName: null, doctorName: null, testResults: [], metadata: {}, rawText: 'Medical image requires modality review before model processing.' }
+                : await extractLabDataWithAI(buffer, originalFileName, sourceMimeType);
         } catch (aiError: any) {
             // If AI fails, still save the report with basic info
             console.warn('AI extraction failed, saving basic record:', aiError.message);
@@ -1329,7 +1388,14 @@ export async function processReportUploadedByDoctor(
             labName: finalLabName,
             patientName,
             doctorName,
-            extractedData: { results: testResults, metadata } as any,
+            extractedData: {
+                results: testResults,
+                metadata: {
+                    ...metadata,
+                    routing: { route: documentRoute || 'medical-document', sourceMimeType },
+                    ctPrediction: routedCtPrediction,
+                },
+            } as any,
             rawText: extractionResult.rawText,
             fileSize: fileSize,
             pageCount: 1,

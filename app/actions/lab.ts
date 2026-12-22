@@ -7,8 +7,6 @@ import { cookies } from "next/headers";
 import bcrypt from "bcryptjs";
 import { revalidatePath } from "next/cache";
 import { extractAndSaveLabReportByPatientId } from "./labReports";
-import { createSignedSession, readSignedSession } from "@/lib/security/signed-session";
-import { allowSecurityAttempt } from "@/lib/security/rate-limit";
 
 const LAB_SESSION_COOKIE = "lab_session";
 
@@ -109,9 +107,45 @@ export async function labUploadReport(data: {
     fileName: string;
     fileSize: number;
     labName: string;
-}): Promise<{ success: boolean; error?: string }> {
+    documentRoute?: DocumentRoute;
+    sourceMimeType?: string;
+}): Promise<{ success: boolean; error?: string; reExtracted?: boolean }> {
     const session = await getLabSession();
     if (!session) return { success: false, error: "Unauthorized. Please login again." };
+
+    // Check if this file already exists for this patient in the database
+    const { labReports } = await import('@/db/schema');
+    const { and } = await import('drizzle-orm');
+    const [existing] = await db
+        .select({ id: labReports.id, extractedData: labReports.extractedData })
+        .from(labReports)
+        .where(and(eq(labReports.patientId, data.patientId), eq(labReports.fileName, data.fileName)))
+        .limit(1);
+
+    if (existing) {
+        const existingResults = Array.isArray(existing.extractedData)
+            ? existing.extractedData
+            : ((existing.extractedData as any)?.results || []);
+        if (existingResults.length === 0) {
+            // Re-extract features for the existing report that had 0 parameters
+            const reResult = await extractAndSaveLabReportByPatientId({
+                patientId: data.patientId,
+                cloudinaryUrl: data.cloudinaryUrl,
+                fileName: data.fileName,
+                fileSize: data.fileSize,
+                labNameOverride: data.labName || session.labName,
+                documentRoute: data.documentRoute,
+                sourceMimeType: data.sourceMimeType,
+            });
+            if (reResult.success) {
+                await db.delete(labReports).where(eq(labReports.id, existing.id));
+                revalidatePath('/dashboard');
+            }
+            return reResult.success
+                ? { success: true, reExtracted: true }
+                : { success: false, error: reResult.error || "Re-extraction failed" };
+        }
+    }
 
     // Run full LlamaParse + Mistral AI extraction pipeline
     const result = await extractAndSaveLabReportByPatientId({
@@ -120,6 +154,8 @@ export async function labUploadReport(data: {
         fileName: data.fileName,
         fileSize: data.fileSize,
         labNameOverride: data.labName || session.labName,
+        documentRoute: data.documentRoute,
+        sourceMimeType: data.sourceMimeType,
     });
 
     if (result.success) {

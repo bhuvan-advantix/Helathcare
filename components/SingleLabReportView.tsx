@@ -73,6 +73,7 @@ export default function SingleLabReportView({ user, report }: SingleLabReportVie
     const handleOncologyPrediction = async () => {
         setOncologyLoading(true);
         setOncologyError(null);
+        setOncologyResult(null);
         try {
             const result = await runOncologyDemoPrediction(report.id);
             if (result.success) {
@@ -175,6 +176,9 @@ export default function SingleLabReportView({ user, report }: SingleLabReportVie
     };
 
     const extractedMetadata = (report.extractedData as any)?.metadata || {};
+    const routedType = extractedMetadata.routing?.route;
+    const isImageReport = /\.(jpe?g|png|dcm|dicom)$/i.test(report.fileName || '');
+    const canRunOncologyPrediction = !routedType && !isImageReport || routedType === 'medical-document';
     const isImagingObservation = extractedMetadata.documentType === 'imaging-observation';
     const observationResults = ((report.extractedData as any)?.results || []) as TestResult[];
     const observedValue = (sourceLabel: string) => {
@@ -248,7 +252,7 @@ export default function SingleLabReportView({ user, report }: SingleLabReportVie
 
                         {oncologyError && (
                             <div className="mt-4 rounded-xl bg-red-50 border border-red-200 p-3 text-sm text-red-700">
-                                {oncologyError}. Start the local ML service on port 8000 and try again.
+                                {oncologyError}
                             </div>
                         )}
 
@@ -272,6 +276,7 @@ export default function SingleLabReportView({ user, report }: SingleLabReportVie
                     </section>
 
                     {/* CT image model */}
+                    {isImageReport && (
                     <section className="rounded-2xl border border-pink-100 bg-gradient-to-r from-pink-50/60 via-white to-emerald-50/60 shadow-sm p-5 md:p-6">
                         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                             <div>
@@ -332,6 +337,7 @@ export default function SingleLabReportView({ user, report }: SingleLabReportVie
                             </div>
                         )}
                     </section>
+                    )}
 
                     {/* Test Results Table */}
                     {isImagingObservation && (
