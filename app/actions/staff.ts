@@ -7,6 +7,7 @@ import {
 } from "@/db/schema";
 import { eq, desc, and, like, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { syncVitalsToAbdm } from "@/lib/abdm/sync";
 import bcrypt from "bcryptjs";
 import { cookies } from "next/headers";
 import { v4 as uuidv4 } from "uuid";
@@ -274,11 +275,26 @@ export async function recordPatientVitals(
     const { recordedByName, ...vitals } = vitalsData;
     const recorderName = (recordedByName || "").trim() || staff.staffName;
 
-    await db.insert(patientVitals).values({
+    const [insertedVital] = await db.insert(patientVitals).values({
         patientId,
         ...vitals,
         recordedBy: recorderName,
-    });
+    }).returning({ id: patientVitals.id });
+
+    if (insertedVital) {
+        const bpParts = vitals.bloodPressure?.split('/') || [];
+        await syncVitalsToAbdm({
+            vitalId: insertedVital.id,
+            patientId,
+            bpSystolic: bpParts[0] ? Number(bpParts[0].trim()) || null : null,
+            bpDiastolic: bpParts[1] ? Number(bpParts[1].trim()) || null : null,
+            pulse: vitals.pulseRate ? Number(vitals.pulseRate) || null : null,
+            temperature: vitals.temperature ? Number(vitals.temperature) || null : null,
+            spo2: vitals.spO2 ? Number(vitals.spO2) || null : null,
+            weight: vitals.weight ? Number(vitals.weight) || null : null,
+            height: vitals.height ? Number(vitals.height) || null : null,
+        });
+    }
 
     if (vitals.weight || vitals.height) {
         await db

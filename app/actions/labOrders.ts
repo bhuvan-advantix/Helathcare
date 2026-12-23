@@ -7,6 +7,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
+import { syncLabOrderToAbdm } from "@/lib/abdm/sync";
 import { readSignedSession } from "@/lib/security/signed-session";
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -60,7 +61,7 @@ export async function addLabOrders(
 
     try {
         for (const order of filtered) {
-            await db.insert(labOrders).values({
+            const [insertedOrder] = await db.insert(labOrders).values({
                 patientId,
                 doctorId,
                 doctorName,
@@ -68,7 +69,16 @@ export async function addLabOrders(
                 type: order.type,
                 notes: order.notes?.trim() || null,
                 orderedDate: todayISO,
-            });
+            }).returning({ id: labOrders.id });
+
+            if (insertedOrder) {
+                await syncLabOrderToAbdm({
+                    orderId: insertedOrder.id,
+                    patientId,
+                    testName: order.name.trim(),
+                    status: 'active',
+                });
+            }
         }
         revalidatePath(`/doctor/consultation/${patientId}`);
         return { success: true };

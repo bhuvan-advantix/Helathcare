@@ -12,6 +12,7 @@ import {
     abdmEncounters,
     abdmAuditEvents,
 } from '@/db/schema';
+import { and, eq } from 'drizzle-orm';
 import {
     mapFhirPatient,
     mapFhirPractitioner,
@@ -19,10 +20,59 @@ import {
     mapFhirObservation,
     mapFhirMedicationRequest,
     mapFhirEncounter,
+    mapFhirAllergyIntolerance,
+    mapFhirCondition,
 } from '@/lib/interoperability/mappers/fhir';
 
 function hashPayload(payload: unknown): string {
     return crypto.createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+}
+
+/** Keep the ABDM catalog row linked to the source record for every resource. */
+async function ensureAbdmMetadata(input: {
+    patientId?: string;
+    resourceType: string;
+    resourceId: string;
+    profileUrl: string;
+    sourceTable: string;
+    sourceRecordId: string;
+    payloadHash: string;
+    now: Date;
+}) {
+    const metadataId = crypto.randomUUID();
+    await db.insert(abdmResourceMetadata).values({
+        id: metadataId,
+        patientId: input.patientId ?? null,
+        resourceType: input.resourceType,
+        resourceId: input.resourceId,
+        profileUrl: input.profileUrl,
+        sourceTable: input.sourceTable,
+        sourceRecordId: input.sourceRecordId,
+        payloadHash: input.payloadHash,
+        lastUpdated: input.now,
+        createdAt: input.now,
+        updatedAt: input.now,
+    }).onConflictDoUpdate({
+        target: [abdmResourceMetadata.resourceType, abdmResourceMetadata.resourceId],
+        set: {
+            patientId: input.patientId ?? null,
+            profileUrl: input.profileUrl,
+            sourceTable: input.sourceTable,
+            sourceRecordId: input.sourceRecordId,
+            payloadHash: input.payloadHash,
+            lastUpdated: input.now,
+            updatedAt: input.now,
+        },
+    });
+
+    const [metadata] = await db.select({ id: abdmResourceMetadata.id })
+        .from(abdmResourceMetadata)
+        .where(and(
+            eq(abdmResourceMetadata.resourceType, input.resourceType),
+            eq(abdmResourceMetadata.resourceId, input.resourceId),
+        ))
+        .limit(1);
+    return metadata?.id ?? metadataId;
 }
 
 const FHIR_PROFILE_BASE = 'https://nrces.in/ndhm/fhir/r4/StructureDefinition';
@@ -37,9 +87,19 @@ async function recordFhirHistoryAndLink(params: {
     patientId?: string;
 }) {
     const now = new Date();
+    const [existingRecord] = await db.select({ id: fhirResourceRecords.id })
+        .from(fhirResourceRecords)
+        .where(and(
+            eq(fhirResourceRecords.resourceType, params.resourceType),
+            eq(fhirResourceRecords.resourceId, params.resourceId),
+            eq(fhirResourceRecords.versionId, '1'),
+        ))
+        .limit(1);
+    const resourceRecordId = existingRecord?.id ?? params.recordId;
+
     await db.insert(fhirResourceHistory).values({
         id: crypto.randomUUID(),
-        resourceRecordId: params.recordId,
+        resourceRecordId,
         resourceType: params.resourceType,
         resourceId: params.resourceId,
         versionId: '1',
@@ -53,7 +113,7 @@ async function recordFhirHistoryAndLink(params: {
     if (params.patientId && params.resourceType !== 'Patient') {
         await db.insert(fhirReferenceLinks).values({
             id: crypto.randomUUID(),
-            sourceResourceId: params.recordId,
+            sourceResourceId: resourceRecordId,
             referencePath: 'subject.reference',
             referenceText: `Patient/${params.patientId}`,
             createdAt: now,
@@ -131,8 +191,7 @@ export async function syncPatientToAbdm(input: {
             changedBy: input.userId,
         });
 
-        await db.insert(abdmResourceMetadata).values({
-            id: crypto.randomUUID(),
+        await ensureAbdmMetadata({
             patientId: input.patientId,
             resourceType: 'Patient',
             resourceId: input.patientId,
@@ -140,10 +199,8 @@ export async function syncPatientToAbdm(input: {
             sourceTable: 'patients',
             sourceRecordId: input.patientId,
             payloadHash,
-            lastUpdated: now,
-            createdAt: now,
-            updatedAt: now,
-        }).onConflictDoNothing();
+            now,
+        });
 
         await recordAuditEvent({
             actorUserId: input.userId,
@@ -188,9 +245,10 @@ export async function syncLabReportToAbdm(input: {
                         referenceRange: t.referenceRange || undefined,
                     });
                     const obsHash = hashPayload(obs);
+                    const observationRecordId = crypto.randomUUID();
 
                     await db.insert(fhirResourceRecords).values({
-                        id: crypto.randomUUID(),
+                        id: observationRecordId,
                         resourceType: 'Observation',
                         resourceId: obsId,
                         profileUrl: `${FHIR_PROFILE_BASE}/Observation`,
@@ -203,6 +261,16 @@ export async function syncLabReportToAbdm(input: {
                         createdAt: now,
                         updatedAt: now,
                     }).onConflictDoNothing();
+
+                    await recordFhirHistoryAndLink({
+                        recordId: observationRecordId,
+                        resourceType: 'Observation',
+                        resourceId: obsId,
+                        payload: obs,
+                        payloadHash: obsHash,
+                        changedBy: input.userId,
+                        patientId: input.patientId,
+                    });
 
                     await db.insert(abdmClinicalResources).values({
                         id: crypto.randomUUID(),
@@ -233,6 +301,17 @@ export async function syncLabReportToAbdm(input: {
         });
         const diagHash = hashPayload(diagReport);
 
+        const diagnosticMetadataId = await ensureAbdmMetadata({
+            patientId: input.patientId,
+            resourceType: 'DiagnosticReport',
+            resourceId: input.reportId,
+            profileUrl: `${FHIR_PROFILE_BASE}/DiagnosticReportLab`,
+            sourceTable: 'lab_reports',
+            sourceRecordId: input.reportId,
+            payloadHash: diagHash,
+            now,
+        });
+
         const diagRecordId = crypto.randomUUID();
         await db.insert(fhirResourceRecords).values({
             id: diagRecordId,
@@ -259,11 +338,29 @@ export async function syncLabReportToAbdm(input: {
             patientId: input.patientId,
         });
 
+        await db.insert(abdmClinicalResources).values({
+            id: crypto.randomUUID(),
+            resourceType: 'DiagnosticReport',
+            resourceId: input.reportId,
+            patientId: input.patientId,
+            resourceMetadataId: diagnosticMetadataId,
+            profileUrl: `${FHIR_PROFILE_BASE}/DiagnosticReportLab`,
+            sourceTable: 'lab_reports',
+            sourceRecordId: input.reportId,
+            payloadJson: diagReport,
+            payloadHash: diagHash,
+            effectiveAt: input.reportDate ? new Date(input.reportDate) : now,
+            lastUpdated: now,
+            createdAt: now,
+            updatedAt: now,
+        }).onConflictDoNothing();
+
         const docId = crypto.randomUUID();
         const storageUri = input.storageUri || `lab_reports/${input.reportId}`;
         await db.insert(abdmDocuments).values({
             id: docId,
             patientId: input.patientId,
+            resourceMetadataId: diagnosticMetadataId,
             documentType: 'DiagnosticReport',
             mimeType: 'application/pdf',
             storageUri,
@@ -318,6 +415,16 @@ export async function syncMedicationToAbdm(input: {
                 : undefined,
         });
         const medHash = hashPayload(medReq);
+        const medicationMetadataId = await ensureAbdmMetadata({
+            patientId: input.patientId,
+            resourceType: 'MedicationRequest',
+            resourceId: input.medicationId,
+            profileUrl: `${FHIR_PROFILE_BASE}/MedicationRequest`,
+            sourceTable: 'medications',
+            sourceRecordId: input.medicationId,
+            payloadHash: medHash,
+            now,
+        });
 
         const medRecordId = crypto.randomUUID();
         await db.insert(fhirResourceRecords).values({
@@ -350,6 +457,7 @@ export async function syncMedicationToAbdm(input: {
             resourceType: 'MedicationRequest',
             resourceId: input.medicationId,
             patientId: input.patientId,
+            resourceMetadataId: medicationMetadataId,
             profileUrl: `${FHIR_PROFILE_BASE}/MedicationRequest`,
             sourceTable: 'medications',
             sourceRecordId: input.medicationId,
@@ -390,6 +498,16 @@ export async function syncConsultationToAbdm(input: {
             period: { start: now.toISOString() },
         });
         const encHash = hashPayload(encounter);
+        const encounterMetadataId = await ensureAbdmMetadata({
+            patientId: input.patientId,
+            resourceType: 'Encounter',
+            resourceId: input.prescriptionId,
+            profileUrl: `${FHIR_PROFILE_BASE}/Encounter`,
+            sourceTable: 'prescriptions',
+            sourceRecordId: input.prescriptionId,
+            payloadHash: encHash,
+            now,
+        });
 
         const encRecordId = crypto.randomUUID();
         await db.insert(fhirResourceRecords).values({
@@ -429,6 +547,23 @@ export async function syncConsultationToAbdm(input: {
             updatedAt: now,
         }).onConflictDoNothing();
 
+        await db.insert(abdmClinicalResources).values({
+            id: crypto.randomUUID(),
+            resourceType: 'Encounter',
+            resourceId: input.prescriptionId,
+            patientId: input.patientId,
+            resourceMetadataId: encounterMetadataId,
+            profileUrl: `${FHIR_PROFILE_BASE}/Encounter`,
+            sourceTable: 'prescriptions',
+            sourceRecordId: input.prescriptionId,
+            payloadJson: encounter,
+            payloadHash: encHash,
+            effectiveAt: now,
+            lastUpdated: now,
+            createdAt: now,
+            updatedAt: now,
+        }).onConflictDoNothing();
+
         await recordAuditEvent({
             actorUserId: input.userId,
             actorType: 'doctor',
@@ -457,6 +592,15 @@ export async function syncPractitionerToAbdm(input: {
             name: input.name,
         });
         const payloadHash = hashPayload(fhirPractitioner);
+        await ensureAbdmMetadata({
+            resourceType: 'Practitioner',
+            resourceId: input.doctorId,
+            profileUrl: `${FHIR_PROFILE_BASE}/Practitioner`,
+            sourceTable: 'doctors',
+            sourceRecordId: input.doctorId,
+            payloadHash,
+            now,
+        });
 
         const practRecordId = crypto.randomUUID();
         await db.insert(fhirResourceRecords).values({
@@ -502,5 +646,336 @@ export async function syncPractitionerToAbdm(input: {
         });
     } catch (err) {
         console.error('[ABDM Sync] syncPractitionerToAbdm failed:', err);
+    }
+}
+
+export async function syncAllergyToAbdm(input: {
+    allergyId: string;
+    patientId: string;
+    userId?: string;
+    allergen: string;
+    reaction?: string | null;
+    severity?: string | null;
+    status?: string | null;
+}) {
+    try {
+        const now = new Date();
+        const fhirAllergy = mapFhirAllergyIntolerance({
+            id: input.allergyId,
+            patient: { reference: `Patient/${input.patientId}` },
+            code: { display: input.allergen },
+            clinicalStatus: input.status?.toLowerCase() === 'inactive' ? 'inactive' : 'active',
+            verificationStatus: 'confirmed',
+            reaction: input.reaction ? [{ description: input.reaction, ...(input.severity ? { severity: input.severity.toLowerCase() } : {}) }] : undefined,
+        });
+        const payloadHash = hashPayload(fhirAllergy);
+        const recordId = crypto.randomUUID();
+
+        await db.insert(fhirResourceRecords).values({
+            id: recordId,
+            resourceType: 'AllergyIntolerance',
+            resourceId: input.allergyId,
+            profileUrl: `${FHIR_PROFILE_BASE}/AllergyIntolerance`,
+            sourceTable: 'patient_allergies',
+            sourceRecordId: input.allergyId,
+            patientId: input.patientId,
+            payloadJson: fhirAllergy,
+            payloadHash,
+            lastUpdated: now,
+            createdAt: now,
+            updatedAt: now,
+        }).onConflictDoNothing();
+
+        await db.insert(abdmClinicalResources).values({
+            id: crypto.randomUUID(),
+            resourceType: 'AllergyIntolerance',
+            resourceId: input.allergyId,
+            patientId: input.patientId,
+            profileUrl: `${FHIR_PROFILE_BASE}/AllergyIntolerance`,
+            sourceTable: 'patient_allergies',
+            sourceRecordId: input.allergyId,
+            payloadJson: fhirAllergy,
+            payloadHash,
+            effectiveAt: now,
+            lastUpdated: now,
+            createdAt: now,
+            updatedAt: now,
+        }).onConflictDoNothing();
+
+        await recordAuditEvent({
+            actorUserId: input.userId,
+            patientId: input.patientId,
+            action: 'sync_allergy',
+            resourceType: 'AllergyIntolerance',
+            resourceId: input.allergyId,
+        });
+    } catch (err) {
+        console.error('[ABDM Sync] syncAllergyToAbdm failed:', err);
+    }
+}
+
+export async function syncConditionToAbdm(input: {
+    conditionId: string;
+    patientId: string;
+    userId?: string;
+    name: string;
+    status?: string | null;
+}) {
+    try {
+        const now = new Date();
+        const fhirCondition = mapFhirCondition({
+            id: input.conditionId,
+            subject: { reference: `Patient/${input.patientId}` },
+            code: { display: input.name },
+            clinicalStatus: { code: input.status?.toLowerCase() === 'resolved' ? 'resolved' : 'active' },
+            verificationStatus: { code: 'confirmed' },
+        });
+        const payloadHash = hashPayload(fhirCondition);
+
+        await db.insert(fhirResourceRecords).values({
+            id: crypto.randomUUID(),
+            resourceType: 'Condition',
+            resourceId: input.conditionId,
+            profileUrl: `${FHIR_PROFILE_BASE}/Condition`,
+            sourceTable: 'patient_conditions',
+            sourceRecordId: input.conditionId,
+            patientId: input.patientId,
+            payloadJson: fhirCondition,
+            payloadHash,
+            lastUpdated: now,
+            createdAt: now,
+            updatedAt: now,
+        }).onConflictDoNothing();
+
+        await db.insert(abdmClinicalResources).values({
+            id: crypto.randomUUID(),
+            resourceType: 'Condition',
+            resourceId: input.conditionId,
+            patientId: input.patientId,
+            profileUrl: `${FHIR_PROFILE_BASE}/Condition`,
+            sourceTable: 'patient_conditions',
+            sourceRecordId: input.conditionId,
+            payloadJson: fhirCondition,
+            payloadHash,
+            effectiveAt: now,
+            lastUpdated: now,
+            createdAt: now,
+            updatedAt: now,
+        }).onConflictDoNothing();
+
+        await recordAuditEvent({
+            actorUserId: input.userId,
+            patientId: input.patientId,
+            action: 'sync_condition',
+            resourceType: 'Condition',
+            resourceId: input.conditionId,
+        });
+    } catch (err) {
+        console.error('[ABDM Sync] syncConditionToAbdm failed:', err);
+    }
+}
+
+export async function syncVitalsToAbdm(input: {
+    vitalId: string;
+    patientId: string;
+    userId?: string;
+    bpSystolic?: number | null;
+    bpDiastolic?: number | null;
+    pulse?: number | null;
+    temperature?: number | null;
+    spo2?: number | null;
+    weight?: number | null;
+    height?: number | null;
+}) {
+    try {
+        const now = new Date();
+        const subject = { reference: `Patient/${input.patientId}` };
+        const metrics: Array<{ key: string; label: string; value: number | string | null | undefined; unit: string }> = [
+            { key: 'bp', label: 'Blood Pressure', value: (input.bpSystolic && input.bpDiastolic) ? `${input.bpSystolic}/${input.bpDiastolic}` : null, unit: 'mmHg' },
+            { key: 'pulse', label: 'Heart Rate', value: input.pulse, unit: 'bpm' },
+            { key: 'temp', label: 'Body Temperature', value: input.temperature, unit: 'C' },
+            { key: 'spo2', label: 'Oxygen Saturation', value: input.spo2, unit: '%' },
+            { key: 'weight', label: 'Body Weight', value: input.weight, unit: 'kg' },
+            { key: 'height', label: 'Body Height', value: input.height, unit: 'cm' },
+        ];
+
+        for (const m of metrics) {
+            if (m.value === null || m.value === undefined) continue;
+            const obsId = `${input.vitalId}-${m.key}`;
+            const obs = mapFhirObservation({
+                id: obsId,
+                subject,
+                code: { display: m.label },
+                value: m.value,
+                unit: m.unit,
+                effectiveDateTime: now.toISOString(),
+            });
+            const payloadHash = hashPayload(obs);
+
+            await db.insert(fhirResourceRecords).values({
+                id: crypto.randomUUID(),
+                resourceType: 'Observation',
+                resourceId: obsId,
+                profileUrl: `${FHIR_PROFILE_BASE}/ObservationVitalSigns`,
+                sourceTable: 'patient_vitals',
+                sourceRecordId: input.vitalId,
+                patientId: input.patientId,
+                payloadJson: obs,
+                payloadHash,
+                lastUpdated: now,
+                createdAt: now,
+                updatedAt: now,
+            }).onConflictDoNothing();
+
+            await db.insert(abdmClinicalResources).values({
+                id: crypto.randomUUID(),
+                resourceType: 'Observation',
+                resourceId: obsId,
+                patientId: input.patientId,
+                profileUrl: `${FHIR_PROFILE_BASE}/ObservationVitalSigns`,
+                sourceTable: 'patient_vitals',
+                sourceRecordId: input.vitalId,
+                payloadJson: obs,
+                payloadHash,
+                effectiveAt: now,
+                lastUpdated: now,
+                createdAt: now,
+                updatedAt: now,
+            }).onConflictDoNothing();
+        }
+
+        await recordAuditEvent({
+            actorUserId: input.userId,
+            actorType: 'staff',
+            patientId: input.patientId,
+            action: 'sync_vitals',
+            resourceType: 'Observation',
+            resourceId: input.vitalId,
+        });
+    } catch (err) {
+        console.error('[ABDM Sync] syncVitalsToAbdm failed:', err);
+    }
+}
+
+export async function syncAppointmentToAbdm(input: {
+    appointmentId: string;
+    patientId: string;
+    doctorId?: string | null;
+    userId?: string;
+    eventDate?: string | null;
+    status?: string | null;
+    title?: string | null;
+}) {
+    try {
+        const now = new Date();
+        const encounter = mapFhirEncounter({
+            id: input.appointmentId,
+            subject: { reference: `Patient/${input.patientId}` },
+            practitioner: input.doctorId ? { reference: `Practitioner/${input.doctorId}` } : undefined,
+            classCode: 'AMB',
+            status: input.status === 'completed' ? 'finished' : input.status === 'cancelled' ? 'cancelled' : 'planned',
+            period: input.eventDate ? { start: input.eventDate } : undefined,
+        });
+        const payloadHash = hashPayload(encounter);
+
+        await db.insert(fhirResourceRecords).values({
+            id: crypto.randomUUID(),
+            resourceType: 'Encounter',
+            resourceId: input.appointmentId,
+            profileUrl: `${FHIR_PROFILE_BASE}/Encounter`,
+            sourceTable: 'timeline_events',
+            sourceRecordId: input.appointmentId,
+            patientId: input.patientId,
+            payloadJson: encounter,
+            payloadHash,
+            lastUpdated: now,
+            createdAt: now,
+            updatedAt: now,
+        }).onConflictDoNothing();
+
+        await db.insert(abdmEncounters).values({
+            id: crypto.randomUUID(),
+            patientId: input.patientId,
+            sourceTable: 'timeline_events',
+            sourceRecordId: input.appointmentId,
+            encounterClass: 'AMB',
+            status: input.status === 'completed' ? 'finished' : input.status === 'cancelled' ? 'cancelled' : 'planned',
+            periodStart: input.eventDate ? new Date(input.eventDate) : now,
+            reasonDisplay: input.title || null,
+            createdAt: now,
+            updatedAt: now,
+        }).onConflictDoNothing();
+
+        await recordAuditEvent({
+            actorUserId: input.userId,
+            patientId: input.patientId,
+            action: 'sync_appointment',
+            resourceType: 'Encounter',
+            resourceId: input.appointmentId,
+        });
+    } catch (err) {
+        console.error('[ABDM Sync] syncAppointmentToAbdm failed:', err);
+    }
+}
+
+export async function syncLabOrderToAbdm(input: {
+    orderId: string;
+    patientId: string;
+    userId?: string;
+    testName: string;
+    status?: string | null;
+}) {
+    try {
+        const now = new Date();
+        const payload = {
+            resourceType: 'ServiceRequest',
+            id: input.orderId,
+            status: input.status === 'completed' ? 'completed' : 'active',
+            intent: 'order',
+            code: { coding: [{ display: input.testName }] },
+            subject: { reference: `Patient/${input.patientId}` },
+        };
+        const payloadHash = hashPayload(payload);
+
+        await db.insert(fhirResourceRecords).values({
+            id: crypto.randomUUID(),
+            resourceType: 'ServiceRequest',
+            resourceId: input.orderId,
+            profileUrl: `${FHIR_PROFILE_BASE}/ServiceRequest`,
+            sourceTable: 'lab_orders',
+            sourceRecordId: input.orderId,
+            patientId: input.patientId,
+            payloadJson: payload,
+            payloadHash,
+            lastUpdated: now,
+            createdAt: now,
+            updatedAt: now,
+        }).onConflictDoNothing();
+
+        await db.insert(abdmClinicalResources).values({
+            id: crypto.randomUUID(),
+            resourceType: 'ServiceRequest',
+            resourceId: input.orderId,
+            patientId: input.patientId,
+            profileUrl: `${FHIR_PROFILE_BASE}/ServiceRequest`,
+            sourceTable: 'lab_orders',
+            sourceRecordId: input.orderId,
+            payloadJson: payload,
+            payloadHash,
+            effectiveAt: now,
+            lastUpdated: now,
+            createdAt: now,
+            updatedAt: now,
+        }).onConflictDoNothing();
+
+        await recordAuditEvent({
+            actorUserId: input.userId,
+            patientId: input.patientId,
+            action: 'sync_lab_order',
+            resourceType: 'ServiceRequest',
+            resourceId: input.orderId,
+        });
+    } catch (err) {
+        console.error('[ABDM Sync] syncLabOrderToAbdm failed:', err);
     }
 }

@@ -4,11 +4,17 @@ import { db } from "@/db";
 import { users, patients, doctors, deletedAccounts } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { getServerSession } from "next-auth";
+import { authOptions } from "@/lib/auth";
 
 // ... (imports)
 
 export async function updateProfile(userId: string, data: any) {
     try {
+        const session = await getServerSession(authOptions);
+        if (!session?.user?.id || session.user.id !== userId) {
+            return { success: false, error: "Unauthorized" };
+        }
         if (!userId) {
             return { success: false, error: "User ID is required" };
         }
@@ -111,6 +117,10 @@ export async function updateProfile(userId: string, data: any) {
 
 export async function deleteAccount(userId: string) {
     try {
+        const session = await getServerSession(authOptions);
+        if (!session?.user?.id || session.user.id !== userId) {
+            return { success: false, error: "Unauthorized" };
+        }
         if (!userId) {
             return { success: false, error: "User ID is required" };
         }

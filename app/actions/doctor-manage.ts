@@ -1,11 +1,22 @@
 "use server";
 
 import { db } from "@/db";
-import { medications, patientAllergies, patientConditions, doctorPrivateNotes, timelineEvents } from "@/db/schema";
+import { medications, patientAllergies, patientConditions, doctorPrivateNotes, timelineEvents, doctors, doctorPatientRelations } from "@/db/schema";
 import { eq, and } from "drizzle-orm";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
+import { syncMedicationToAbdm, syncAllergyToAbdm } from "@/lib/abdm/sync";
+
+async function doctorCanAccessPatient(userId: string, patientId: string) {
+    const [doctor] = await db.select({ id: doctors.id }).from(doctors).where(eq(doctors.userId, userId)).limit(1);
+    if (!doctor) return false;
+    const [relation] = await db.select({ id: doctorPatientRelations.id })
+        .from(doctorPatientRelations)
+        .where(and(eq(doctorPatientRelations.doctorId, doctor.id), eq(doctorPatientRelations.patientId, patientId)))
+        .limit(1);
+    return Boolean(relation);
+}
 
 // --- Generic Status Update ---
 export async function updateItemStatus(
@@ -17,6 +28,18 @@ export async function updateItemStatus(
     if (!session || session.user.role !== 'doctor') return { success: false, error: "Unauthorized" };
 
     try {
+        let patientId: string | null = null;
+        if (type === 'medication') {
+            patientId = (await db.select({ patientId: medications.patientId }).from(medications).where(eq(medications.id, itemId)).limit(1))[0]?.patientId ?? null;
+        } else if (type === 'allergy') {
+            patientId = (await db.select({ patientId: patientAllergies.patientId }).from(patientAllergies).where(eq(patientAllergies.id, itemId)).limit(1))[0]?.patientId ?? null;
+        } else if (type === 'condition') {
+            patientId = (await db.select({ patientId: patientConditions.patientId }).from(patientConditions).where(eq(patientConditions.id, itemId)).limit(1))[0]?.patientId ?? null;
+        }
+        if (!patientId || !await doctorCanAccessPatient(session.user.id, patientId)) {
+            return { success: false, error: "Unauthorized" };
+        }
+
         if (type === 'medication') {
             await db.update(medications).set({ status }).where(eq(medications.id, itemId));
         } else if (type === 'allergy') {
@@ -39,7 +62,10 @@ export async function addMedication(data: any) {
     if (!session || session.user.role !== 'doctor') return { success: false, error: "Unauthorized" };
 
     try {
-        await db.insert(medications).values({
+        if (!data.patientId || !await doctorCanAccessPatient(session.user.id, data.patientId)) {
+            return { success: false, error: "Unauthorized" };
+        }
+        const [insertedMedication] = await db.insert(medications).values({
             patientId: data.patientId,
             name: data.name,
             dosage: data.dosage,
@@ -53,7 +79,18 @@ export async function addMedication(data: any) {
             // But I added doctorId to allergies/conditions.
             // Requirement said "append like that".
             // Implementation: addedBy text is used for display.
-        });
+        }).returning({ id: medications.id });
+        if (insertedMedication) {
+            await syncMedicationToAbdm({
+                medicationId: insertedMedication.id,
+                patientId: data.patientId,
+                userId: session.user.id,
+                name: data.name,
+                dosage: data.dosage,
+                frequency: data.frequency,
+                status: 'active',
+            });
+        }
         revalidatePath('/doctor/patient/[id]');
         return { success: true };
     } catch (error) {
@@ -67,15 +104,30 @@ export async function addAllergy(data: any) {
     if (!session || session.user.role !== 'doctor') return { success: false, error: "Unauthorized" };
 
     try {
-        await db.insert(patientAllergies).values({
+        if (!data.patientId || !await doctorCanAccessPatient(session.user.id, data.patientId)) {
+            return { success: false, error: "Unauthorized" };
+        }
+        const [doctor] = await db.select({ id: doctors.id }).from(doctors).where(eq(doctors.userId, session.user.id)).limit(1);
+        const [insertedAllergy] = await db.insert(patientAllergies).values({
             patientId: data.patientId,
             allergen: data.allergen,
             severity: data.severity,
             reaction: data.reaction,
             status: 'active',
             addedBy: `Dr. ${session.user.name}`,
-            doctorId: data.doctorId // Assuming we pass doctor ID from client or fetch it here
-        });
+            doctorId: doctor?.id
+        }).returning({ id: patientAllergies.id });
+        if (insertedAllergy) {
+            await syncAllergyToAbdm({
+                allergyId: insertedAllergy.id,
+                patientId: data.patientId,
+                userId: session.user.id,
+                allergen: data.allergen,
+                reaction: data.reaction,
+                severity: data.severity,
+                status: 'active',
+            });
+        }
         revalidatePath('/doctor/patient/[id]');
         return { success: true };
     } catch (error) {
@@ -89,9 +141,13 @@ export async function addPrivateNote(data: any) {
     if (!session || session.user.role !== 'doctor') return { success: false, error: "Unauthorized" };
 
     try {
+        if (!data.patientId || !await doctorCanAccessPatient(session.user.id, data.patientId)) {
+            return { success: false, error: "Unauthorized" };
+        }
+        const [doctor] = await db.select({ id: doctors.id }).from(doctors).where(eq(doctors.userId, session.user.id)).limit(1);
         await db.insert(doctorPrivateNotes).values({
             patientId: data.patientId,
-            doctorId: data.doctorId,
+            doctorId: doctor!.id,
             noteContent: data.noteContent
         });
         revalidatePath('/doctor/patient/[id]');

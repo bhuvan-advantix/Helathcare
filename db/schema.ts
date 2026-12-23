@@ -84,7 +84,9 @@ export const patients = sqliteTable('patients', {
     medicalHistory: text('medical_history'), // Keep legacy if needed
 
     createdAt: integer('created_at', { mode: 'timestamp' }).$defaultFn(() => new Date()),
-});
+}, (t) => ({
+    userUnique: uniqueIndex('patients_user_id_unique').on(t.userId),
+}));
 
 export const doctors = sqliteTable('doctors', {
     id: text('id').primaryKey().$defaultFn(() => uuidv4()),
@@ -117,7 +119,9 @@ export const doctors = sqliteTable('doctors', {
     approvalStatus: text('approval_status').default('approved'), // 'pending' | 'approved' | 'rejected'
 
     createdAt: integer('created_at', { mode: 'timestamp' }).$defaultFn(() => new Date()),
-});
+}, (t) => ({
+    userUnique: uniqueIndex('doctors_user_id_unique').on(t.userId),
+}));
 
 export const medications = sqliteTable('medications', {
     id: text('id').primaryKey().$defaultFn(() => uuidv4()),

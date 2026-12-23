@@ -6,6 +6,9 @@ import { eq, sql } from "drizzle-orm";
 import { cookies } from "next/headers";
 import bcrypt from "bcryptjs";
 import { revalidatePath } from "next/cache";
+import { createSignedSession, readSignedSession } from "@/lib/security/signed-session";
+import { allowSecurityAttempt } from "@/lib/security/rate-limit";
+import type { DocumentRoute } from "./documentRouter";
 import { extractAndSaveLabReportByPatientId } from "./labReports";
 
 const LAB_SESSION_COOKIE = "lab_session";

@@ -3,7 +3,7 @@
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { db } from '@/db';
-import { doctors, patients, patientDiagnostics, users } from '@/db/schema';
+import { doctors, patients, patientDiagnostics, doctorPatientRelations, users } from '@/db/schema';
 import { eq, and } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { v4 as uuidv4 } from 'uuid';
@@ -29,6 +29,16 @@ export interface SaveDiagnosticInput {
     existingId?: string; // if editing
 }
 
+async function doctorCanAccessPatient(userId: string, patientId: string) {
+    const [doctor] = await db.select({ id: doctors.id }).from(doctors).where(eq(doctors.userId, userId)).limit(1);
+    if (!doctor) return null;
+    const [relation] = await db.select({ id: doctorPatientRelations.id })
+        .from(doctorPatientRelations)
+        .where(and(eq(doctorPatientRelations.doctorId, doctor.id), eq(doctorPatientRelations.patientId, patientId)))
+        .limit(1);
+    return relation ? doctor.id : null;
+}
+
 export async function saveDiagnostic(patientId: string, input: SaveDiagnosticInput) {
     const session = await getServerSession(authOptions);
     if (!session?.user) return { success: false, error: 'Unauthorized' };
@@ -40,7 +50,9 @@ export async function saveDiagnostic(patientId: string, input: SaveDiagnosticInp
         .where(eq(doctors.userId, session.user.id))
         .limit(1);
 
-    if (!doctorRecord) return { success: false, error: 'Doctor not found' };
+    if (!doctorRecord || !await doctorCanAccessPatient(session.user.id, patientId)) {
+        return { success: false, error: 'Unauthorized' };
+    }
 
     const now = new Date();
     const nodesWithDate = input.nodes.map(n => ({ ...n, date: n.date ?? now.toISOString() }));
@@ -57,7 +69,11 @@ export async function saveDiagnostic(patientId: string, input: SaveDiagnosticInp
                 treatmentPlan: input.treatmentPlan.trim() || null,
                 updatedAt: now,
             })
-            .where(eq(patientDiagnostics.id, input.existingId));
+            .where(and(
+                eq(patientDiagnostics.id, input.existingId),
+                eq(patientDiagnostics.patientId, patientId),
+                eq(patientDiagnostics.doctorId, doctorRecord.id),
+            ));
     } else {
         // Insert new
         await db.insert(patientDiagnostics).values({
@@ -80,6 +96,18 @@ export async function saveDiagnostic(patientId: string, input: SaveDiagnosticInp
 }
 
 export async function getDiagnosticsForPatient(patientId: string) {
+    const session = await getServerSession(authOptions);
+    if (!session?.user) return [];
+    if (session.user.role === 'patient') {
+        const [patient] = await db.select({ id: patients.id }).from(patients)
+            .where(and(eq(patients.id, patientId), eq(patients.userId, session.user.id))).limit(1);
+        if (!patient) return [];
+    } else if (session.user.role === 'doctor') {
+        if (!await doctorCanAccessPatient(session.user.id, patientId)) return [];
+    } else {
+        return [];
+    }
+
     const rows = await db
         .select()
         .from(patientDiagnostics)
@@ -102,7 +130,13 @@ export async function deleteDiagnostic(diagnosticId: string) {
     const session = await getServerSession(authOptions);
     if (!session?.user) return { success: false, error: 'Unauthorized' };
 
-    await db.delete(patientDiagnostics).where(eq(patientDiagnostics.id, diagnosticId));
+    if (session.user.role !== 'doctor') return { success: false, error: 'Unauthorized' };
+    const [doctor] = await db.select({ id: doctors.id }).from(doctors).where(eq(doctors.userId, session.user.id)).limit(1);
+    if (!doctor) return { success: false, error: 'Unauthorized' };
+    await db.delete(patientDiagnostics).where(and(
+        eq(patientDiagnostics.id, diagnosticId),
+        eq(patientDiagnostics.doctorId, doctor.id),
+    ));
     revalidatePath('/diagnostic');
     return { success: true };
 }

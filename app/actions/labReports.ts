@@ -1,9 +1,9 @@
 'use server';
 
 import { db, ensureAiTestResultsSchema } from '@/db';
-import { labReports, patients, healthParameters, doctors, timelineEvents, aiTestResults } from '@/db/schema';
+import { labReports, patients, healthParameters, doctors, doctorPatientRelations, timelineEvents, aiTestResults } from '@/db/schema';
 import { syncLabReportToAbdm } from '@/lib/abdm/sync';
-import { eq } from 'drizzle-orm';
+import { eq, and } from 'drizzle-orm';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { LlamaParse } from "llama-parse";
@@ -378,6 +378,17 @@ export async function extractAndSaveLabReportByPatientId(data: {
             await extractAndStoreHealthParameters(patient.id, report.id, testResults, finalReportDate);
         }
 
+        // Keep ABDM documents in sync for every upload source, including lab and
+        // doctor uploads that use this shared save path.
+        await syncLabReportToAbdm({
+            reportId: report.id,
+            patientId: patient.id,
+            fileName,
+            storageUri: cloudinaryUrl,
+            reportDate: finalReportDate,
+            testResults,
+        });
+
         console.log('[extractAndSaveLabReportByPatientId] Saved report id:', report.id);
         return { success: true, reportId: report.id };
     } catch (dbErr: any) {
@@ -520,6 +531,10 @@ export async function uploadLabReport(formData: FormData, userId: string) {
     // ... rest of function ...
 
     try {
+        const session = await getServerSession(authOptions);
+        if (!session?.user?.id || session.user.id !== userId || session.user.role !== 'patient') {
+            return { success: false, error: 'Unauthorized' };
+        }
         const file = formData.get('file') as File;
 
         if (!file) {
@@ -587,6 +602,16 @@ export async function uploadLabReport(formData: FormData, userId: string) {
             // --- Extract and Store Key Health Parameters ---
             await extractAndStoreHealthParameters(patient.id, report.id, testResults, reportDate || new Date().toISOString());
 
+            await syncLabReportToAbdm({
+                reportId: report.id,
+                patientId: patient.id,
+                userId,
+                fileName: file.name,
+                storageUri: cloudinaryUrl,
+                reportDate: reportDate || new Date().toISOString(),
+                testResults,
+            });
+
             return {
                 success: true,
                 reportId: report.id,
@@ -631,6 +656,11 @@ export async function getLabReports(userId: string) {
 
 export async function deleteLabReport(reportId: string) {
     try {
+        const access = await getLabReport(reportId);
+        if (!access.success || !access.report) {
+            return { success: false, error: access.error || 'Unauthorized' };
+        }
+
         // Get the report to find Cloudinary URL
         const [report] = await db.select({
             cloudinaryUrl: labReports.cloudinaryUrl
@@ -1319,6 +1349,26 @@ export async function processReportUploadedByDoctor(
     sourceMimeType?: string
 ) {
     try {
+        const session = await getServerSession(authOptions);
+        if (!session?.user?.id || session.user.role !== 'doctor') {
+            return { success: false, error: 'Unauthorized' };
+        }
+
+        const [doctor] = await db.select({ id: doctors.id })
+            .from(doctors)
+            .where(eq(doctors.userId, session.user.id))
+            .limit(1);
+        if (!doctor) return { success: false, error: 'Doctor profile not found' };
+
+        const [relationship] = await db.select({ id: doctorPatientRelations.id })
+            .from(doctorPatientRelations)
+            .where(and(
+                eq(doctorPatientRelations.doctorId, doctor.id),
+                eq(doctorPatientRelations.patientId, patientId),
+            ))
+            .limit(1);
+        if (!relationship) return { success: false, error: 'You are not authorized for this patient' };
+
         // Verify patient exists
         const patient = await db.query.patients.findFirst({
             where: eq(patients.id, patientId),
@@ -1418,6 +1468,16 @@ export async function processReportUploadedByDoctor(
         if (testResults && testResults.length > 0) {
             await extractAndStoreHealthParameters(patient.id, report.id, testResults, finalReportDate);
         }
+
+        await syncLabReportToAbdm({
+            reportId: report.id,
+            patientId: patient.id,
+            userId: (await getServerSession(authOptions))?.user?.id,
+            fileName: originalFileName,
+            storageUri: cloudinaryUrl,
+            reportDate: finalReportDate,
+            testResults,
+        });
 
         revalidatePath('/dashboard');
         revalidatePath(`/doctor/patient/${patientId}`);

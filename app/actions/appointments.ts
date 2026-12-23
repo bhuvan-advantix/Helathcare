@@ -6,6 +6,7 @@ import { and, eq, like } from "drizzle-orm";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
+import { syncAppointmentToAbdm } from "@/lib/abdm/sync";
 
 const DAILY_CAPACITY = 10;
 const DEFAULT_SLOTS = ['08:00', '08:30', '09:00', '09:30', '10:00', '10:30', '11:00', '11:30', '12:00', '12:30', '13:00', '13:30', '14:00', '14:30', '15:00', '15:30', '16:00', '16:30', '17:00', '17:30', '18:00', '18:30', '19:00', '19:30'];
@@ -130,7 +131,7 @@ export async function bookPatientAppointment(data: {
     const issueText = data.issue === 'Other' ? data.issueDetails?.trim() : data.issue;
     if (!issueText) return { success: false, error: 'Please select or enter the reason for the appointment.' };
 
-    await db.insert(timelineEvents).values({
+    const [insertedAppt] = await db.insert(timelineEvents).values({
         userId: session.user.id,
         doctorId: doctor.id,
         title: `Appointment with Dr. ${doctor.name || 'Doctor'}`,
@@ -147,7 +148,19 @@ export async function bookPatientAppointment(data: {
         eventType: 'appointment',
         status: 'pending',
         createdBy: 'patient',
-    });
+    }).returning({ id: timelineEvents.id });
+
+    if (insertedAppt) {
+        await syncAppointmentToAbdm({
+            appointmentId: insertedAppt.id,
+            patientId: patient.id,
+            doctorId: doctor.id,
+            userId: session.user.id,
+            eventDate: dateTime,
+            status: 'pending',
+            title: `Appointment with Dr. ${doctor.name || 'Doctor'}`,
+        });
+    }
 
     revalidatePath('/timeline');
     revalidatePath('/doctor/dashboard');

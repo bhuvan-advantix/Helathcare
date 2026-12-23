@@ -344,6 +344,27 @@ export async function getPrescriptionsForPatient(
     try {
         await ensurePrescriptionsSchema();
 
+        const session = await getServerSession(authOptions);
+        if (!session?.user?.id) return { success: false, error: "Unauthorized" };
+        if (session.user.role === 'patient') {
+            const [ownedPatient] = await db.select({ id: patients.id })
+                .from(patients)
+                .where(and(eq(patients.id, patientId), eq(patients.userId, session.user.id)))
+                .limit(1);
+            if (!ownedPatient) return { success: false, error: "Unauthorized" };
+        } else if (session.user.role === 'doctor') {
+            const [doctor] = await db.select({ id: doctors.id })
+                .from(doctors).where(eq(doctors.userId, session.user.id)).limit(1);
+            if (!doctor) return { success: false, error: "Unauthorized" };
+            const [writtenPrescription] = await db.select({ id: prescriptions.id })
+                .from(prescriptions)
+                .where(and(eq(prescriptions.patientId, patientId), eq(prescriptions.doctorId, doctor.id)))
+                .limit(1);
+            if (!writtenPrescription) return { success: false, error: "Unauthorized" };
+        } else {
+            return { success: false, error: "Unauthorized" };
+        }
+
         const rows = await db
             .select()
             .from(prescriptions)

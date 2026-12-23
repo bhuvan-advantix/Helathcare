@@ -5,6 +5,8 @@ import { timelineEvents, labReports, users, doctors, patients } from "@/db/schem
 import { eq, desc, and } from "drizzle-orm";
 import { v4 as uuidv4 } from 'uuid';
 import { revalidatePath } from "next/cache";
+import { getServerSession } from "next-auth";
+import { authOptions } from "@/lib/auth";
 
 export type TimelineEvent = {
     id: string;
@@ -22,6 +24,10 @@ export type TimelineEvent = {
 
 export async function getTimelineEvents(userId: string) {
     try {
+        const session = await getServerSession(authOptions);
+        if (!session?.user?.id || session.user.id !== userId) {
+            return { success: false, error: "Unauthorized" };
+        }
         // 1. Fetch Patient ID
         const [patient] = await db.select().from(patients).where(eq(patients.userId, userId)).limit(1);
 
@@ -91,6 +97,25 @@ export async function addTimelineEvent(data: {
     reportId?: string;
 }) {
     try {
+        const session = await getServerSession(authOptions);
+        if (!session?.user?.id || session.user.id !== data.userId || session.user.role !== 'patient') {
+            return { success: false, error: "Unauthorized" };
+        }
+
+        if (data.reportId) {
+            const [patient] = await db.select({ id: patients.id })
+                .from(patients)
+                .where(eq(patients.userId, session.user.id))
+                .limit(1);
+            const [report] = patient
+                ? await db.select({ id: labReports.id })
+                    .from(labReports)
+                    .where(and(eq(labReports.id, data.reportId), eq(labReports.patientId, patient.id)))
+                    .limit(1)
+                : [];
+            if (!report) return { success: false, error: "Unauthorized" };
+        }
+
         await db.insert(timelineEvents).values({
             userId: data.userId,
             title: data.title,

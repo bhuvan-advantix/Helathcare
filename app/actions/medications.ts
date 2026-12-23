@@ -2,7 +2,7 @@
 "use server";
 
 import { db, ensureMedicationsSchema } from "@/db";
-import { medications } from "@/db/schema";
+import { medications, doctorPatientRelations, doctors } from "@/db/schema";
 import { revalidatePath } from "next/cache";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
@@ -17,6 +17,22 @@ interface AddMedicationData {
     startDate: string;
     frequency?: string;
     durationDays?: number | null; // How many days to take (null = indefinite)
+}
+
+async function doctorCanAccessPatient(userId: string, patientId: string) {
+    const [doctor] = await db.select({ id: doctors.id })
+        .from(doctors)
+        .where(eq(doctors.userId, userId))
+        .limit(1);
+    if (!doctor) return false;
+    const [relation] = await db.select({ id: doctorPatientRelations.id })
+        .from(doctorPatientRelations)
+        .where(and(
+            eq(doctorPatientRelations.doctorId, doctor.id),
+            eq(doctorPatientRelations.patientId, patientId),
+        ))
+        .limit(1);
+    return Boolean(relation);
 }
 
 export async function addMedication(patientId: string, data: AddMedicationData): Promise<{ success: boolean; error?: string }> {
@@ -37,7 +53,11 @@ export async function addMedication(patientId: string, data: AddMedicationData):
             if (!patient) {
                 return { success: false, error: "Unauthorized" };
             }
-        } else if (session.user.role !== 'doctor') {
+        } else if (session.user.role === 'doctor') {
+            if (!await doctorCanAccessPatient(session.user.id, patientId)) {
+                return { success: false, error: "Unauthorized" };
+            }
+        } else {
             return { success: false, error: "Unauthorized" };
         }
 
@@ -87,6 +107,11 @@ export async function stopMedication(medicationId: string): Promise<{ success: b
 
         let whereClause;
         if (session.user.role === 'doctor') {
+            const [medication] = await db.select({ patientId: medications.patientId })
+                .from(medications).where(eq(medications.id, medicationId)).limit(1);
+            if (!medication || !await doctorCanAccessPatient(session.user.id, medication.patientId)) {
+                return { success: false, error: "Unauthorized" };
+            }
             whereClause = eq(medications.id, medicationId);
         } else {
             whereClause = and(eq(medications.id, medicationId), eq(medications.addedBy, 'Self'));
@@ -121,6 +146,11 @@ export async function restartMedication(medicationId: string): Promise<{ success
 
         let whereClause;
         if (session.user.role === 'doctor') {
+            const [medication] = await db.select({ patientId: medications.patientId })
+                .from(medications).where(eq(medications.id, medicationId)).limit(1);
+            if (!medication || !await doctorCanAccessPatient(session.user.id, medication.patientId)) {
+                return { success: false, error: "Unauthorized" };
+            }
             whereClause = eq(medications.id, medicationId);
         } else {
             whereClause = and(eq(medications.id, medicationId), eq(medications.addedBy, 'Self'));
@@ -150,6 +180,12 @@ export async function hideMedication(medicationId: string): Promise<{ success: b
         const session = await getServerSession(authOptions);
 
         if (!session || !session.user || session.user.role !== 'doctor') {
+            return { success: false, error: "Unauthorized" };
+        }
+
+        const [medication] = await db.select({ patientId: medications.patientId })
+            .from(medications).where(eq(medications.id, medicationId)).limit(1);
+        if (!medication || !await doctorCanAccessPatient(session.user.id, medication.patientId)) {
             return { success: false, error: "Unauthorized" };
         }
 
@@ -188,6 +224,11 @@ export async function updateMedication(
 
         let whereClause;
         if (session.user.role === 'doctor') {
+            const [medication] = await db.select({ patientId: medications.patientId })
+                .from(medications).where(eq(medications.id, medicationId)).limit(1);
+            if (!medication || !await doctorCanAccessPatient(session.user.id, medication.patientId)) {
+                return { success: false, error: "Unauthorized" };
+            }
             whereClause = eq(medications.id, medicationId);
         } else if (session.user.role === 'patient' && !isLegacy) {
             const [patient] = await db.select({ id: patients.id })

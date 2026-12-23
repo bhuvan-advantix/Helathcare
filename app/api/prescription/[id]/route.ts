@@ -208,11 +208,23 @@ export async function GET(
         // Security: patient can only access their own prescription
         // Doctors can access any prescription they wrote (role check)
         if (session.user.role === 'patient') {
-            // The patient's DB id is stored in session as patientId or we compare via userId
-            const patientId = (session.user as any).patientId ?? (session.user as any).dbId;
-            if (patientId && rx.patientId !== patientId) {
+            const [patient] = await db.select({ id: patients.id })
+                .from(patients)
+                .where(eq(patients.userId, session.user.id))
+                .limit(1);
+            if (!patient || rx.patientId !== patient.id) {
                 return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
             }
+        } else if (session.user.role === 'doctor') {
+            const [doctor] = await db.select({ id: doctors.id })
+                .from(doctors)
+                .where(eq(doctors.userId, session.user.id))
+                .limit(1);
+            if (!doctor || rx.doctorId !== doctor.id) {
+                return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+            }
+        } else {
+            return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
         }
 
         if (!rx.cloudinaryUrl) {
