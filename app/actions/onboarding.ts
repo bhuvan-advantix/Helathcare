@@ -6,6 +6,7 @@ import { db } from "@/db";
 import { users, patients, doctors, deletedAccounts } from "@/db/schema";
 import { eq, desc, like } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { syncPatientToAbdm, syncPractitionerToAbdm } from "@/lib/abdm/sync";
 
 export async function completeOnboarding(role: "patient" | "doctor", formData: any, avatarUrl?: string) {
     const session = await getServerSession(authOptions);
@@ -115,7 +116,7 @@ export async function completeOnboarding(role: "patient" | "doctor", formData: a
 
         // 4. Insert into Role Specific Table
         if (role === "patient") {
-            await db.insert(patients).values({
+            const [insertedPatient] = await db.insert(patients).values({
                 userId: userId,
                 // Personal
                 dateOfBirth: formData.dob,
@@ -139,9 +140,19 @@ export async function completeOnboarding(role: "patient" | "doctor", formData: a
                 pastSurgeries: formData.pastSurgeries,
                 chronicConditions: formData.chronicConditions,
                 lifestyle: formData.lifestyle,
-            });
+            }).returning({ id: patients.id });
+
+            if (insertedPatient?.id) {
+                await syncPatientToAbdm({
+                    patientId: insertedPatient.id,
+                    userId,
+                    name: formData.name || session.user.name || 'Patient',
+                    gender: formData.gender,
+                    birthDate: formData.dob,
+                });
+            }
         } else if (role === "doctor") {
-            await db.insert(doctors).values({
+            const [insertedDoctor] = await db.insert(doctors).values({
                 userId: userId,
                 // Personal
                 dateOfBirth: formData.dob,
@@ -165,7 +176,18 @@ export async function completeOnboarding(role: "patient" | "doctor", formData: a
                 hospitalTiming: formData.hospitalTiming,
                 workingDays: formData.workingDays,
                 bio: formData.bio,
-            });
+            }).returning({ id: doctors.id });
+
+            if (insertedDoctor?.id) {
+                await syncPractitionerToAbdm({
+                    doctorId: insertedDoctor.id,
+                    userId,
+                    name: formData.name || session.user.name || 'Doctor',
+                    qualification: formData.degree,
+                    specialization: formData.specialization,
+                    licenseNumber: formData.licenseNumber,
+                });
+            }
         }
 
         revalidatePath("/");

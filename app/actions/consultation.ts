@@ -3,6 +3,7 @@
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { db } from "@/db";
+import { syncConsultationToAbdm } from "@/lib/abdm/sync";
 import {
     patients,
     healthParameters,
@@ -316,6 +317,13 @@ export async function savePrescription(
             consultationData,
             cloudinaryUrl,
         }).returning({ id: prescriptions.id });
+
+        await syncConsultationToAbdm({
+            prescriptionId: inserted.id,
+            patientId,
+            doctorId: doctor.id,
+            userId: session.user.id,
+        });
 
         revalidatePath(`/dashboard`);
         revalidatePath(`/doctor/patient/${patientId}`);

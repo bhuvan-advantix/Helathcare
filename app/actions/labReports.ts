@@ -2,6 +2,7 @@
 
 import { db, ensureAiTestResultsSchema } from '@/db';
 import { labReports, patients, healthParameters, doctors, timelineEvents, aiTestResults } from '@/db/schema';
+import { syncLabReportToAbdm } from '@/lib/abdm/sync';
 import { eq } from 'drizzle-orm';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
@@ -483,6 +484,17 @@ export async function processUploadedReport(cloudinaryUrl: string, userId: strin
 
             // 5. Extract Health Parameters
             await extractAndStoreHealthParameters(patient.id, report.id, testResults, reportDate || new Date().toISOString());
+
+            // 6. Sync to ABDM / FHIR tables (non-blocking)
+            await syncLabReportToAbdm({
+                reportId: report.id,
+                patientId: patient.id,
+                userId,
+                fileName: originalFileName,
+                storageUri: cloudinaryUrl,
+                reportDate: reportDate || new Date().toISOString(),
+                testResults,
+            });
 
             revalidatePath('/dashboard');
             return {

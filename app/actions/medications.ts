@@ -8,6 +8,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { eq, and, or } from "drizzle-orm";
 import { patients } from "@/db/schema";
+import { syncMedicationToAbdm } from "@/lib/abdm/sync";
 
 interface AddMedicationData {
     name: string;
@@ -42,7 +43,7 @@ export async function addMedication(patientId: string, data: AddMedicationData):
 
         const addedBy = session.user.role === 'doctor' ? `Dr. ${session.user.name}` : 'Self';
 
-        await db.insert(medications).values({
+        const [insertedMed] = await db.insert(medications).values({
             patientId: patientId,
             name: data.name,
             dosage: data.dosage,
@@ -52,7 +53,19 @@ export async function addMedication(patientId: string, data: AddMedicationData):
             durationDays: data.durationDays ?? null,
             status: "Active",
             addedBy: addedBy
-        });
+        }).returning({ id: medications.id });
+
+        if (insertedMed?.id) {
+            await syncMedicationToAbdm({
+                medicationId: insertedMed.id,
+                patientId,
+                userId: session.user.id,
+                name: data.name,
+                dosage: data.dosage,
+                frequency: data.frequency,
+                status: "Active",
+            });
+        }
 
         revalidatePath("/dashboard");
         revalidatePath(`/doctor/patient/${patientId}`);
