@@ -111,6 +111,7 @@ export function createFhirR4Result(input: unknown, context?: InteroperabilityCon
 
 export const fhirInteroperabilityAdapter: InteroperabilityAdapter = {
     standard: 'fhir',
+    label: 'Generic FHIR R4',
     supportedOperations: ['export'],
     async export(input: unknown, context?: InteroperabilityContext): Promise<InteroperabilityResult> {
         return createFhirR4Result(input, context);

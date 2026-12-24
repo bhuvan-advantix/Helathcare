@@ -28,6 +28,13 @@ function hashPayload(payload: unknown): string {
     return crypto.createHash('sha256').update(JSON.stringify(payload)).digest('hex');
 }
 
+function assertFhirPayload(payload: unknown, expectedType: string, expectedId: string) {
+    const resource = payload as { resourceType?: unknown; id?: unknown };
+    if (resource?.resourceType !== expectedType || resource?.id !== expectedId) {
+        throw new Error(`Invalid ${expectedType} payload identity for ${expectedId}.`);
+    }
+}
+
 /** Keep the ABDM catalog row linked to the source record for every resource. */
 async function ensureAbdmMetadata(input: {
     patientId?: string;
@@ -87,6 +94,7 @@ async function recordFhirHistoryAndLink(params: {
     patientId?: string;
 }) {
     const now = new Date();
+    assertFhirPayload(params.payload, params.resourceType, params.resourceId);
     const [existingRecord] = await db.select({ id: fhirResourceRecords.id })
         .from(fhirResourceRecords)
         .where(and(
@@ -221,6 +229,8 @@ export async function syncLabReportToAbdm(input: {
     userId?: string;
     fileName: string;
     storageUri?: string;
+    sourceMimeType?: string;
+    fileSize?: number;
     reportDate?: string | null;
     testResults?: Array<{ category?: string; tests?: Array<{ name?: string; value?: string; unit?: string; referenceRange?: string }> }>;
 }) {
@@ -300,6 +310,7 @@ export async function syncLabReportToAbdm(input: {
             result: observationRefs.length > 0 ? observationRefs : undefined,
         });
         const diagHash = hashPayload(diagReport);
+        assertFhirPayload(diagReport, 'DiagnosticReport', input.reportId);
 
         const diagnosticMetadataId = await ensureAbdmMetadata({
             patientId: input.patientId,
@@ -362,9 +373,10 @@ export async function syncLabReportToAbdm(input: {
             patientId: input.patientId,
             resourceMetadataId: diagnosticMetadataId,
             documentType: 'DiagnosticReport',
-            mimeType: 'application/pdf',
+            mimeType: input.sourceMimeType || 'application/pdf',
             storageUri,
             contentHash: diagHash,
+            sizeBytes: input.fileSize ?? null,
             createdByUserId: input.userId ?? null,
             createdAt: now,
             updatedAt: now,
@@ -376,8 +388,9 @@ export async function syncLabReportToAbdm(input: {
             documentVersion: 1,
             storageUri,
             contentHash: diagHash,
-            mimeType: 'application/pdf',
+            mimeType: input.sourceMimeType || 'application/pdf',
             status: 'current',
+            sizeBytes: input.fileSize ?? null,
             createdByUserId: input.userId ?? null,
             createdAt: now,
         }).onConflictDoNothing();

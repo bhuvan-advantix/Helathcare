@@ -22,6 +22,7 @@ import {
     updateQueueTokenStatus, deleteQueueToken
 } from '@/app/actions/staff';
 import { getLabOrdersForPatient, markLabOrdersPaid } from '@/app/actions/labOrders';
+import ConsentRequestPanel from '@/components/ConsentRequestPanel';
 
 interface StaffData { staffName: string; hospitalName: string | null; }
 
@@ -1340,17 +1341,20 @@ export default function StaffDashboard({ staff }: { staff: StaffData }) {
                                 )}
                             </>
                         ) : (
-                            <PatientDetailPanel
-                                data={selectedPatient}
-                                onBack={() => setSelectedPatient(null)}
-                                onAppointmentCreated={() => {
-                                    // Refresh patient data to show new appointment
-                                    startTransition(async () => {
-                                        const r = await getPatientForStaff(selectedPatient.patient.id);
-                                        if (r.success && r.data) setSelectedPatient(r.data);
-                                    });
-                                }}
-                            />
+                            <div className="space-y-5">
+                                <ConsentRequestPanel patientId={selectedPatient.patient.id} />
+                                <PatientDetailPanel
+                                    data={selectedPatient}
+                                    onBack={() => setSelectedPatient(null)}
+                                    onAppointmentCreated={() => {
+                                        // Refresh patient data to show new appointment
+                                        startTransition(async () => {
+                                            const r = await getPatientForStaff(selectedPatient.patient.id);
+                                            if (r.success && r.data) setSelectedPatient(r.data);
+                                        });
+                                    }}
+                                />
+                            </div>
                         )}
                     </div>
                 )}

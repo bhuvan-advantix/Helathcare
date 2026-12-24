@@ -14,6 +14,7 @@ import { createSignedSession, readSignedSession } from "@/lib/security/signed-se
 import { allowSecurityAttempt } from "@/lib/security/rate-limit";
 import { isInteroperabilityStandard } from "@/lib/interoperability/config";
 import type { InteroperabilityStandard } from "@/lib/interoperability/types";
+import { getRegisteredInteroperabilityAdapters } from "@/lib/interoperability";
 
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL;
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
@@ -56,19 +57,26 @@ export async function checkAdminSession(): Promise<boolean> {
     return Boolean(readSignedSession(cookieStore.get(ADMIN_SESSION_COOKIE)?.value, "admin"));
 }
 
-export async function getInteroperabilitySetting(): Promise<{ activeStandard: InteroperabilityStandard }> {
+export async function getInteroperabilitySetting(): Promise<{ activeStandard: InteroperabilityStandard; availableStandards: Array<{ id: string; label: string }> }> {
     const [setting] = await db.select().from(interoperabilitySettings).limit(1);
+    const availableStandards = getRegisteredInteroperabilityAdapters().map(adapter => ({
+        id: adapter.standard,
+        label: adapter.label || adapter.standard.toUpperCase(),
+    }));
     return {
         activeStandard: setting && isInteroperabilityStandard(setting.activeStandard)
             ? setting.activeStandard
             : 'internal',
+        availableStandards,
     };
 }
 
 export async function updateInteroperabilitySetting(standard: string): Promise<{ success: boolean; error?: string }> {
     if (!await checkAdminSession()) return { success: false, error: 'Unauthorized' };
     const normalized = standard.trim().toLowerCase();
-    if (!isInteroperabilityStandard(normalized)) return { success: false, error: 'Invalid interoperability standard.' };
+    if (!isInteroperabilityStandard(normalized) || !getRegisteredInteroperabilityAdapters().some(adapter => adapter.standard === normalized)) {
+        return { success: false, error: 'Invalid or unregistered interoperability standard.' };
+    }
 
     const now = new Date();
     const existing = await db.select({ id: interoperabilitySettings.id }).from(interoperabilitySettings).limit(1);

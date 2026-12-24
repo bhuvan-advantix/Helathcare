@@ -1,7 +1,4 @@
-import {
-    INTEROPERABILITY_STANDARDS,
-    type InteroperabilityStandard,
-} from './types';
+import type { InteroperabilityStandard } from './types';
 
 const DEFAULT_STANDARD: InteroperabilityStandard = 'internal';
 
@@ -18,5 +15,5 @@ export function getConfiguredInteroperabilityStandard(): InteroperabilityStandar
 }
 
 export function isInteroperabilityStandard(value: string): value is InteroperabilityStandard {
-    return (INTEROPERABILITY_STANDARDS as readonly string[]).includes(value);
+    return /^[a-z][a-z0-9_-]*$/.test(value);
 }

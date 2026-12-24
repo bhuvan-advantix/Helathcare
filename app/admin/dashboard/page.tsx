@@ -18,5 +18,5 @@ export default async function AdminDashboardPage() {
     ]);
     if (!data) redirect('/admin');
 
-    return <AdminDashboard data={{ ...data, staff, interoperabilityStandard: interoperability.activeStandard, stats: { ...data.stats, staffCount: staff.length } }} />;
+    return <AdminDashboard data={{ ...data, staff, interoperabilityStandard: interoperability.activeStandard, interoperabilityOptions: interoperability.availableStandards, stats: { ...data.stats, staffCount: staff.length } }} />;
 }

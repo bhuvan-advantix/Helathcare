@@ -385,6 +385,8 @@ export async function extractAndSaveLabReportByPatientId(data: {
             patientId: patient.id,
             fileName,
             storageUri: cloudinaryUrl,
+            sourceMimeType,
+            fileSize,
             reportDate: finalReportDate,
             testResults,
         });
@@ -503,6 +505,8 @@ export async function processUploadedReport(cloudinaryUrl: string, userId: strin
                 userId,
                 fileName: originalFileName,
                 storageUri: cloudinaryUrl,
+                sourceMimeType: 'application/pdf',
+                fileSize,
                 reportDate: reportDate || new Date().toISOString(),
                 testResults,
             });
@@ -608,6 +612,8 @@ export async function uploadLabReport(formData: FormData, userId: string) {
                 userId,
                 fileName: file.name,
                 storageUri: cloudinaryUrl,
+                sourceMimeType: file.type || 'application/pdf',
+                fileSize: file.size,
                 reportDate: reportDate || new Date().toISOString(),
                 testResults,
             });
@@ -1475,6 +1481,8 @@ export async function processReportUploadedByDoctor(
             userId: (await getServerSession(authOptions))?.user?.id,
             fileName: originalFileName,
             storageUri: cloudinaryUrl,
+            sourceMimeType,
+            fileSize,
             reportDate: finalReportDate,
             testResults,
         });

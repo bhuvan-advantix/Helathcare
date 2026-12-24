@@ -1,6 +1,8 @@
-export const INTEROPERABILITY_STANDARDS = ['internal', 'abdm', 'fhir'] as const;
-
-export type InteroperabilityStandard = (typeof INTEROPERABILITY_STANDARDS)[number];
+/**
+ * Adapter identifiers are intentionally open-ended. New standards are added by
+ * registering an adapter, without changing the database column or this type.
+ */
+export type InteroperabilityStandard = string;
 
 export type InteroperabilityOperation = 'export' | 'validate';
 
@@ -21,6 +23,7 @@ export interface InteroperabilityResult {
 
 export interface InteroperabilityAdapter {
     readonly standard: InteroperabilityStandard;
+    readonly label?: string;
     readonly supportedOperations: readonly InteroperabilityOperation[];
     export(input: unknown, context?: InteroperabilityContext): Promise<InteroperabilityResult>;
 }

@@ -3,7 +3,7 @@
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { db } from "@/db";
-import { syncConsultationToAbdm } from "@/lib/abdm/sync";
+import { syncConsultationToAbdm, syncAppointmentToAbdm } from "@/lib/abdm/sync";
 import {
     patients,
     healthParameters,
@@ -163,7 +163,7 @@ export async function finishConsultation(
         }
 
         // Insert today's consultation timeline event (visible to patient)
-        await db.insert(timelineEvents).values({
+        const [consultationEvent] = await db.insert(timelineEvents).values({
             userId: patient.userId,
             title: `Consultation with ${doctorDisplayName}`,
             description: consultationDesc.trim(),
@@ -172,7 +172,18 @@ export async function finishConsultation(
             status: 'completed',
             doctorId: doctor.id,
             createdBy: 'doctor'
-        });
+        }).returning({ id: timelineEvents.id });
+        if (consultationEvent) {
+            await syncAppointmentToAbdm({
+                appointmentId: consultationEvent.id,
+                patientId: patient.id,
+                doctorId: doctor.id,
+                userId: session.user.id,
+                eventDate: todayISO,
+                status: 'completed',
+                title: `Consultation with ${doctorDisplayName}`,
+            });
+        }
 
         // 6. If a follow-up is scheduled, create a SEPARATE pending follow-up timeline event
         if (data.followUp && data.followUp.trim() && data.followUp !== 'No Follow-up Scheduled') {
@@ -191,6 +202,16 @@ export async function finishConsultation(
 
                 // Trigger pre-checkin email for the follow-up appointment
                 if (followUpAppt?.id) {
+                    await syncAppointmentToAbdm({
+                        appointmentId: followUpAppt.id,
+                        patientId: patient.id,
+                        doctorId: doctor.id,
+                        userId: session.user.id,
+                        eventDate: followUpDate,
+                        status: 'pending',
+                        title: `Follow-up with ${doctorDisplayName}`,
+                    });
+
                     createPreCheckinAndSendEmail({
                         appointmentId: followUpAppt.id,
                         patientId: patient.id,

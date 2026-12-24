@@ -10,6 +10,7 @@ import type {
  */
 export const internalInteroperabilityAdapter: InteroperabilityAdapter = {
     standard: 'internal',
+    label: 'Internal',
     supportedOperations: ['export'],
 
     async export(input: unknown, context?: InteroperabilityContext): Promise<InteroperabilityResult> {

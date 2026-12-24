@@ -35,6 +35,14 @@ export function getInteroperabilityAdapter(standard: InteroperabilityStandard): 
     return interoperabilityRegistry.get(standard);
 }
 
+export function getRegisteredInteroperabilityAdapters(): InteroperabilityAdapter[] {
+    return interoperabilityRegistry.list().map(standard => interoperabilityRegistry.get(standard));
+}
+
+export function getRegisteredInteroperabilityStandards(): InteroperabilityStandard[] {
+    return interoperabilityRegistry.list();
+}
+
 export async function exportWithInteroperabilityStandard(
     input: unknown,
     context?: InteroperabilityContext,

@@ -10,6 +10,7 @@ import {
     Clock,
     Stethoscope,
     FileText,
+    ShieldCheck,
     User,
     LogOut,
     Menu,
@@ -169,6 +170,14 @@ export default function DashboardNavbar({ user }: DashboardNavbarProps) {
                                                     <User className="w-4 h-4" />
                                                     Profile & Settings
                                                 </Link>
+                                                <Link
+                                                    href="/dashboard/consent"
+                                                    onClick={() => setIsProfileOpen(false)}
+                                                    className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors ${isActive('/dashboard/consent') ? 'bg-teal-50 text-teal-700' : 'text-slate-600 hover:bg-slate-50'}`}
+                                                >
+                                                    <ShieldCheck className="w-4 h-4" />
+                                                    Data Sharing & Consent
+                                                </Link>
                                                 <button
                                                     onClick={() => {
                                                         setIsProfileOpen(false);
@@ -231,6 +240,14 @@ export default function DashboardNavbar({ user }: DashboardNavbarProps) {
                                 >
                                     <User className="w-5 h-5" />
                                     Profile & Settings
+                                </Link>
+                                <Link
+                                    href="/dashboard/consent"
+                                    onClick={() => setIsMobileMenuOpen(false)}
+                                    className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-medium ${isActive('/dashboard/consent') ? 'bg-teal-50 text-teal-700' : 'text-slate-600 hover:bg-slate-50'}`}
+                                >
+                                    <ShieldCheck className="w-5 h-5" />
+                                    Data Sharing & Consent
                                 </Link>
                                 <button
                                     onClick={() => {

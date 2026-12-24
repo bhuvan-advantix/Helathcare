@@ -315,6 +315,7 @@ function isAbdmLabInput(input: unknown): input is AbdmLabReportInput {
 
 export const abdmInteroperabilityAdapter: InteroperabilityAdapter = {
     standard: 'abdm',
+    label: 'ABDM FHIR R4',
     supportedOperations: ['export'],
 
     async export(input: unknown, context?: InteroperabilityContext): Promise<InteroperabilityResult> {

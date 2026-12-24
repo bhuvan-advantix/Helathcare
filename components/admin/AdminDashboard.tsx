@@ -25,7 +25,8 @@ import { useRouter } from 'next/navigation';
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface AdminData {
     stats: { patientCount: number; doctorCount: number; pendingDoctors: number; bannedUsers: number; openTickets: number; labCount: number; totalMeds: number; totalLabReports: number; staffCount: number; };
-    interoperabilityStandard: 'internal' | 'abdm' | 'fhir';
+    interoperabilityStandard: string;
+    interoperabilityOptions: Array<{ id: string; label: string }>;
     doctors: any[]; patients: any[]; tickets: any[]; labs: any[]; staff: any[];
 }
 
@@ -674,13 +675,13 @@ export default function AdminDashboard({ data }: { data: AdminData }) {
                     </div>
                 )}
 
-                {activeTab === 'settings' && <InteroperabilitySettingsTab activeStandard={data.interoperabilityStandard} refresh={refresh} />}
+                {activeTab === 'settings' && <InteroperabilitySettingsTab activeStandard={data.interoperabilityStandard} options={data.interoperabilityOptions} refresh={refresh} />}
             </main>
         </div>
     );
 }
 
-function InteroperabilitySettingsTab({ activeStandard, refresh }: { activeStandard: AdminData['interoperabilityStandard']; refresh: () => void }) {
+function InteroperabilitySettingsTab({ activeStandard, options, refresh }: { activeStandard: AdminData['interoperabilityStandard']; options: AdminData['interoperabilityOptions']; refresh: () => void }) {
     const [selected, setSelected] = useState(activeStandard);
     const [isPending, startTransition] = useTransition();
     const [message, setMessage] = useState('');
@@ -706,9 +707,7 @@ function InteroperabilitySettingsTab({ activeStandard, refresh }: { activeStanda
                     onChange={(event) => setSelected(event.target.value as AdminData['interoperabilityStandard'])}
                     className="w-full rounded-xl border-2 border-slate-200 px-4 py-3 text-sm font-bold text-slate-700 focus:border-teal-500 focus:outline-none"
                 >
-                    <option value="internal">Internal</option>
-                    <option value="abdm">ABDM FHIR R4</option>
-                    <option value="fhir">Generic FHIR R4</option>
+                    {options.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
                 </select>
                 <p className="text-xs text-slate-500">Changing this setting affects future interoperability exports only. Existing patient and medical records are not converted or modified.</p>
                 {message && <p className={`text-sm font-bold ${message.includes('successfully') ? 'text-emerald-700' : 'text-red-600'}`}>{message}</p>}

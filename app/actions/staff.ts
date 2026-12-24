@@ -14,6 +14,7 @@ import { v4 as uuidv4 } from "uuid";
 import { createPreCheckinAndSendEmail, createPostCheckinRecord } from "@/app/actions/checkin";
 import { createSignedSession, readSignedSession } from "@/lib/security/signed-session";
 import { allowSecurityAttempt } from "@/lib/security/rate-limit";
+import { syncAppointmentToAbdm } from "@/lib/abdm/sync";
 
 const STAFF_SESSION_COOKIE = "staff_session";
 
@@ -467,6 +468,16 @@ export async function createAppointmentForPatient(data: {
             .from(patients)
             .where(eq(patients.userId, data.patientUserId))
             .limit(1);
+        if (patient) {
+            await syncAppointmentToAbdm({
+                appointmentId: insertedAppt.id,
+                patientId: patient.id,
+                doctorId: data.doctorId,
+                eventDate: dateTime,
+                status: 'pending',
+                title: data.title,
+            });
+        }
 
         if (patient) {
             // IMPORTANT: On Vercel serverless, fire-and-forget (.catch without await)

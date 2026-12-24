@@ -78,11 +78,31 @@ export default withAuth(
     },
     {
         callbacks: {
-            authorized: ({ token }) => !!token,
+            authorized: ({ token, req }) => {
+                const path = req.nextUrl.pathname;
+                if (path.startsWith('/admin/dashboard')) {
+                    return !!req.cookies.get('admin_session')?.value;
+                }
+                if (path.startsWith('/staff/dashboard') || path.startsWith('/staff/campaign')) {
+                    return !!req.cookies.get('staff_session')?.value;
+                }
+                if (path.startsWith('/lab/dashboard')) {
+                    return !!req.cookies.get('lab_session')?.value;
+                }
+                return !!token;
+            },
         },
     }
 );
 
 export const config = {
-    matcher: ["/dashboard/:path*", "/doctor/:path*", "/onboarding/:path*"],
+    matcher: [
+        "/dashboard/:path*",
+        "/doctor/:path*",
+        "/onboarding/:path*",
+        "/admin/dashboard/:path*",
+        "/staff/dashboard/:path*",
+        "/staff/campaign/:path*",
+        "/lab/dashboard/:path*",
+    ],
 };
