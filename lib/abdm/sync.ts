@@ -95,38 +95,145 @@ async function recordFhirHistoryAndLink(params: {
 }) {
     const now = new Date();
     assertFhirPayload(params.payload, params.resourceType, params.resourceId);
-    const [existingRecord] = await db.select({ id: fhirResourceRecords.id })
+    const existingRecords = await db.select({
+        id: fhirResourceRecords.id,
+        versionId: fhirResourceRecords.versionId,
+        payloadHash: fhirResourceRecords.payloadHash,
+        payloadJson: fhirResourceRecords.payloadJson,
+    })
         .from(fhirResourceRecords)
         .where(and(
             eq(fhirResourceRecords.resourceType, params.resourceType),
             eq(fhirResourceRecords.resourceId, params.resourceId),
-            eq(fhirResourceRecords.versionId, '1'),
+        ))
+        .limit(100);
+    const latest = existingRecords.reduce<typeof existingRecords[number] | undefined>((current, row) => {
+        if (!current) return row;
+        return Number(row.versionId) > Number(current.versionId) ? row : current;
+    }, undefined);
+    const currentVersion = latest ? Number(latest.versionId) || 1 : 1;
+    const nextVersion = latest ? currentVersion + 1 : 1;
+    const basePayload = stripFhirVersion(params.payload);
+    const baseHash = hashPayload(basePayload);
+    const historyRows = await db.select({ versionId: fhirResourceHistory.versionId })
+        .from(fhirResourceHistory)
+        .where(and(
+            eq(fhirResourceHistory.resourceType, params.resourceType),
+            eq(fhirResourceHistory.resourceId, params.resourceId),
+            eq(fhirResourceHistory.versionId, String(currentVersion)),
         ))
         .limit(1);
-    const resourceRecordId = existingRecord?.id ?? params.recordId;
+    const isUnchanged = latest?.payloadHash === baseHash;
+    const shouldCreateInitialHistory = !latest || historyRows.length === 0;
+    if (latest && !isUnchanged) {
+        await db.update(fhirResourceRecords).set({
+            versionId: String(nextVersion),
+            payloadJson: withFhirVersion(params.payload, nextVersion),
+            payloadHash: baseHash,
+            lastUpdated: now,
+            updatedAt: now,
+        }).where(eq(fhirResourceRecords.id, latest.id));
+    } else if (latest && shouldCreateInitialHistory) {
+        await db.update(fhirResourceRecords).set({
+            payloadJson: withFhirVersion(params.payload, currentVersion),
+            payloadHash: baseHash,
+            updatedAt: now,
+        }).where(eq(fhirResourceRecords.id, latest.id));
+    }
+    const resourceRecordId = latest?.id ?? params.recordId;
+    const versionForHistory = latest && isUnchanged && !shouldCreateInitialHistory
+        ? null
+        : (latest && !isUnchanged ? nextVersion : currentVersion);
 
-    await db.insert(fhirResourceHistory).values({
-        id: crypto.randomUUID(),
-        resourceRecordId,
-        resourceType: params.resourceType,
-        resourceId: params.resourceId,
-        versionId: '1',
-        payloadJson: params.payload,
-        payloadHash: params.payloadHash,
-        changedBy: params.changedBy ?? 'system',
-        changeReason: 'initial_sync',
-        changedAt: now,
-    }).onConflictDoNothing();
+    if (versionForHistory !== null) {
+        await db.insert(fhirResourceHistory).values({
+            id: crypto.randomUUID(),
+            resourceRecordId,
+            resourceType: params.resourceType,
+            resourceId: params.resourceId,
+            versionId: String(versionForHistory),
+            payloadJson: withFhirVersion(params.payload, versionForHistory),
+            payloadHash: baseHash,
+            changedBy: params.changedBy ?? 'system',
+            changeReason: versionForHistory === 1 ? 'initial_sync' : 'resource_update',
+            changedAt: now,
+        }).onConflictDoNothing();
+    }
 
     if (params.patientId && params.resourceType !== 'Patient') {
         await db.insert(fhirReferenceLinks).values({
             id: crypto.randomUUID(),
             sourceResourceId: resourceRecordId,
             referencePath: 'subject.reference',
+            targetResourceId: await resolveFhirTarget('Patient', params.patientId),
             referenceText: `Patient/${params.patientId}`,
             createdAt: now,
-        }).onConflictDoNothing();
+        }).onConflictDoUpdate({
+            target: [fhirReferenceLinks.sourceResourceId, fhirReferenceLinks.referencePath, fhirReferenceLinks.referenceText],
+            set: { targetResourceId: await resolveFhirTarget('Patient', params.patientId) },
+        });
     }
+
+    for (const reference of collectFhirReferences(params.payload)) {
+        const [targetType, targetId] = reference.value.split('/');
+        if (!targetType || !targetId) continue;
+        const targetResourceId = await resolveFhirTarget(targetType, targetId);
+        await db.insert(fhirReferenceLinks).values({
+            id: crypto.randomUUID(),
+            sourceResourceId: resourceRecordId,
+            referencePath: reference.path,
+            targetResourceId,
+            referenceText: reference.value,
+            createdAt: now,
+        }).onConflictDoUpdate({
+            target: [fhirReferenceLinks.sourceResourceId, fhirReferenceLinks.referencePath, fhirReferenceLinks.referenceText],
+            set: { targetResourceId },
+        });
+    }
+}
+
+function stripFhirVersion(payload: unknown): unknown {
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return payload;
+    const record = payload as Record<string, unknown>;
+    if (!record.meta || typeof record.meta !== 'object' || Array.isArray(record.meta)) return payload;
+    const { versionId: _versionId, ...meta } = record.meta as Record<string, unknown>;
+    return { ...record, meta };
+}
+
+function withFhirVersion(payload: unknown, version: number): unknown {
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return payload;
+    const record = payload as Record<string, unknown>;
+    const meta = record.meta && typeof record.meta === 'object' && !Array.isArray(record.meta)
+        ? record.meta as Record<string, unknown>
+        : {};
+    return { ...record, meta: { ...meta, versionId: String(version) } };
+}
+
+function collectFhirReferences(value: unknown, path = ''): Array<{ path: string; value: string }> {
+    if (Array.isArray(value)) return value.flatMap((item, index) => collectFhirReferences(item, `${path}[${index}]`));
+    if (!value || typeof value !== 'object') return [];
+    const record = value as Record<string, unknown>;
+    const found: Array<{ path: string; value: string }> = [];
+    for (const [key, child] of Object.entries(record)) {
+        const childPath = path ? `${path}.${key}` : key;
+        if (key === 'reference' && typeof child === 'string' && /^[A-Za-z][A-Za-z0-9]*\/[A-Za-z0-9.-]+$/.test(child)) {
+            found.push({ path: childPath, value: child });
+        } else {
+            found.push(...collectFhirReferences(child, childPath));
+        }
+    }
+    return found;
+}
+
+async function resolveFhirTarget(resourceType: string, resourceId: string): Promise<string | null> {
+    const rows = await db.select({ id: fhirResourceRecords.id, versionId: fhirResourceRecords.versionId })
+        .from(fhirResourceRecords)
+        .where(and(eq(fhirResourceRecords.resourceType, resourceType), eq(fhirResourceRecords.resourceId, resourceId)))
+        .limit(100);
+    return rows.reduce<typeof rows[number] | undefined>((current, row) => {
+        if (!current) return row;
+        return Number(row.versionId) > Number(current.versionId) ? row : current;
+    }, undefined)?.id ?? null;
 }
 
 async function recordAuditEvent(params: {
@@ -699,6 +806,16 @@ export async function syncAllergyToAbdm(input: {
             updatedAt: now,
         }).onConflictDoNothing();
 
+        await recordFhirHistoryAndLink({
+            recordId,
+            resourceType: 'AllergyIntolerance',
+            resourceId: input.allergyId,
+            payload: fhirAllergy,
+            payloadHash,
+            changedBy: input.userId,
+            patientId: input.patientId,
+        });
+
         await db.insert(abdmClinicalResources).values({
             id: crypto.randomUUID(),
             resourceType: 'AllergyIntolerance',
@@ -745,8 +862,9 @@ export async function syncConditionToAbdm(input: {
         });
         const payloadHash = hashPayload(fhirCondition);
 
+        const recordId = crypto.randomUUID();
         await db.insert(fhirResourceRecords).values({
-            id: crypto.randomUUID(),
+            id: recordId,
             resourceType: 'Condition',
             resourceId: input.conditionId,
             profileUrl: `${FHIR_PROFILE_BASE}/Condition`,
@@ -759,6 +877,16 @@ export async function syncConditionToAbdm(input: {
             createdAt: now,
             updatedAt: now,
         }).onConflictDoNothing();
+
+        await recordFhirHistoryAndLink({
+            recordId,
+            resourceType: 'Condition',
+            resourceId: input.conditionId,
+            payload: fhirCondition,
+            payloadHash,
+            changedBy: input.userId,
+            patientId: input.patientId,
+        });
 
         await db.insert(abdmClinicalResources).values({
             id: crypto.randomUUID(),
@@ -825,8 +953,9 @@ export async function syncVitalsToAbdm(input: {
             });
             const payloadHash = hashPayload(obs);
 
+            const recordId = crypto.randomUUID();
             await db.insert(fhirResourceRecords).values({
-                id: crypto.randomUUID(),
+                id: recordId,
                 resourceType: 'Observation',
                 resourceId: obsId,
                 profileUrl: `${FHIR_PROFILE_BASE}/ObservationVitalSigns`,
@@ -839,6 +968,16 @@ export async function syncVitalsToAbdm(input: {
                 createdAt: now,
                 updatedAt: now,
             }).onConflictDoNothing();
+
+            await recordFhirHistoryAndLink({
+                recordId,
+                resourceType: 'Observation',
+                resourceId: obsId,
+                payload: obs,
+                payloadHash,
+                changedBy: input.userId,
+                patientId: input.patientId,
+            });
 
             await db.insert(abdmClinicalResources).values({
                 id: crypto.randomUUID(),
@@ -891,8 +1030,9 @@ export async function syncAppointmentToAbdm(input: {
         });
         const payloadHash = hashPayload(encounter);
 
+        const recordId = crypto.randomUUID();
         await db.insert(fhirResourceRecords).values({
-            id: crypto.randomUUID(),
+            id: recordId,
             resourceType: 'Encounter',
             resourceId: input.appointmentId,
             profileUrl: `${FHIR_PROFILE_BASE}/Encounter`,
@@ -905,6 +1045,16 @@ export async function syncAppointmentToAbdm(input: {
             createdAt: now,
             updatedAt: now,
         }).onConflictDoNothing();
+
+        await recordFhirHistoryAndLink({
+            recordId,
+            resourceType: 'Encounter',
+            resourceId: input.appointmentId,
+            payload: encounter,
+            payloadHash,
+            changedBy: input.userId,
+            patientId: input.patientId,
+        });
 
         await db.insert(abdmEncounters).values({
             id: crypto.randomUUID(),
@@ -950,8 +1100,9 @@ export async function syncLabOrderToAbdm(input: {
         };
         const payloadHash = hashPayload(payload);
 
+        const recordId = crypto.randomUUID();
         await db.insert(fhirResourceRecords).values({
-            id: crypto.randomUUID(),
+            id: recordId,
             resourceType: 'ServiceRequest',
             resourceId: input.orderId,
             profileUrl: `${FHIR_PROFILE_BASE}/ServiceRequest`,
@@ -964,6 +1115,16 @@ export async function syncLabOrderToAbdm(input: {
             createdAt: now,
             updatedAt: now,
         }).onConflictDoNothing();
+
+        await recordFhirHistoryAndLink({
+            recordId,
+            resourceType: 'ServiceRequest',
+            resourceId: input.orderId,
+            payload,
+            payloadHash,
+            changedBy: input.userId,
+            patientId: input.patientId,
+        });
 
         await db.insert(abdmClinicalResources).values({
             id: crypto.randomUUID(),
