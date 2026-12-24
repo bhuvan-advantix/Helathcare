@@ -10,7 +10,12 @@ export async function POST(req: Request) {
             return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
         }
 
-        const { diagnoses, medications, patientName, age, gender, vitals, labTests, injections, patientNote, followUp, diagClinicalNotes } = await req.json();
+        const body = await req.json();
+        if (!body || typeof body !== "object" || typeof body.patientName !== "string" || !body.patientName.trim()) {
+            return NextResponse.json({ error: "Valid patientName is required" }, { status: 400 });
+        }
+
+        const { diagnoses, medications, patientName, age, gender, vitals, labTests, injections, patientNote, followUp, diagClinicalNotes } = body;
 
         const apiKey = process.env.LLM_API_KEY;
         if (!apiKey) {

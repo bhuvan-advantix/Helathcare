@@ -13,8 +13,20 @@ export async function POST(req: NextRequest) {
             return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
         }
 
+        if (session.user.isOnboarded) {
+            return NextResponse.json({ error: "Account is already onboarded" }, { status: 409 });
+        }
+
         const body = await req.json();
-        const { role, formData, selectedAvatar } = body;
+        const { role, formData, selectedAvatar } = body || {};
+
+        if (role !== "patient" && role !== "doctor") {
+            return NextResponse.json({ error: "Invalid role. Must be 'patient' or 'doctor'." }, { status: 400 });
+        }
+
+        if (!formData || typeof formData !== "object" || typeof formData.name !== "string" || !formData.name.trim()) {
+            return NextResponse.json({ error: "Valid formData with name is required." }, { status: 400 });
+        }
 
         // Update user with role and onboarding status
         await db.update(users)

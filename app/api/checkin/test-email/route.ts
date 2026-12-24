@@ -1,26 +1,28 @@
 import { NextRequest, NextResponse } from "next/server";
+import { cookies } from "next/headers";
 import { sendPreCheckinEmail, sendPostCheckinEmail } from "@/lib/email";
+import { readSignedSession } from "@/lib/security/signed-session";
 
-// Quick test route — only use during development
-// Visit: GET /api/checkin/test-email?type=pre&email=you@example.com&name=TestUser
+// Admin-only test route
 export async function GET(req: NextRequest) {
-    const { searchParams } = new URL(req.url);
-    const type    = searchParams.get("type") || "pre";    // pre | post
-    const email   = searchParams.get("email");
-    const name    = searchParams.get("name") || "Test Patient";
-
-    if (!email) {
-        return NextResponse.json({ error: "Pass ?email=your@email.com in the URL" }, { status: 400 });
+    const cookieStore = await cookies();
+    const adminId = readSignedSession(cookieStore.get("admin_session")?.value, "admin");
+    if (!adminId) {
+        return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    // Log what we're sending so we can spot config issues
-    console.log("[Test Email] ENV check:", {
-        SERVICE_ID:  process.env.EMAILJS_CHECKIN_SERVICE_ID,
-        PUBLIC_KEY:  process.env.EMAILJS_CHECKIN_PUBLIC_KEY ? "✅ set" : "❌ MISSING",
-        PRE_TMPL:    process.env.EMAILJS_TEMPLATE_PRE_CHECKIN,
-        POST_TMPL:   process.env.EMAILJS_TEMPLATE_POST_CHECKIN,
-        BASE_URL:    process.env.NEXTAUTH_URL,
-    });
+    const { searchParams } = new URL(req.url);
+    const type = searchParams.get("type") || "pre";
+    const email = (searchParams.get("email") || "").trim();
+    const name = (searchParams.get("name") || "Test Patient").trim().slice(0, 100);
+
+    if (type !== "pre" && type !== "post") {
+        return NextResponse.json({ error: "Invalid type. Expected 'pre' or 'post'." }, { status: 400 });
+    }
+
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return NextResponse.json({ error: "Pass a valid ?email=your@email.com in the URL" }, { status: 400 });
+    }
 
     let result;
     if (type === "post") {
@@ -46,11 +48,5 @@ export async function GET(req: NextRequest) {
         type,
         sentTo: email,
         result,
-        envCheck: {
-            SERVICE_ID:  process.env.EMAILJS_CHECKIN_SERVICE_ID || "❌ MISSING",
-            PUBLIC_KEY:  process.env.EMAILJS_CHECKIN_PUBLIC_KEY ? "✅ set" : "❌ MISSING",
-            PRE_TMPL:    process.env.EMAILJS_TEMPLATE_PRE_CHECKIN   || "❌ MISSING",
-            POST_TMPL:   process.env.EMAILJS_TEMPLATE_POST_CHECKIN  || "❌ MISSING",
-        },
     });
 }
