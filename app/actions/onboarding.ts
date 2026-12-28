@@ -7,6 +7,7 @@ import { users, patients, doctors, deletedAccounts } from "@/db/schema";
 import { eq, desc, like } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { syncPatientToAbdm, syncPractitionerToAbdm } from "@/lib/abdm/sync";
+import { hashLookupValue } from '@/lib/security/encrypted-fields';
 
 export async function completeOnboarding(role: "patient" | "doctor", formData: any, avatarUrl?: string) {
     const session = await getServerSession(authOptions);
@@ -31,8 +32,12 @@ export async function completeOnboarding(role: "patient" | "doctor", formData: a
 
         // 1. Check for Duplicate Phone Number
         const fullPhone = `${formData.countryCode} ${formData.phone}`;
-        const [existingPatient] = await db.select().from(patients).where(eq(patients.phoneNumber, fullPhone)).limit(1);
-        const [existingDoctor] = await db.select().from(doctors).where(eq(doctors.phoneNumber, fullPhone)).limit(1);
+        const phoneHash = hashLookupValue(fullPhone);
+        const [existingPatient] = phoneHash
+            ? await db.select({ id: patients.id }).from(patients).where(eq(patients.phoneNumberHash, phoneHash)).limit(1)
+            : [undefined];
+        const existingDoctors = await db.select({ phoneNumber: doctors.phoneNumber }).from(doctors);
+        const existingDoctor = existingDoctors.find((doctor) => doctor.phoneNumber === fullPhone);
 
         if (existingPatient || existingDoctor) {
             return { success: false, error: "This phone number is already linked to an existing account. Kindly login with that existing account." };
@@ -123,6 +128,7 @@ export async function completeOnboarding(role: "patient" | "doctor", formData: a
                 age: formData.age ? parseInt(formData.age) : null,
                 gender: formData.gender,
                 phoneNumber: fullPhone,
+                phoneNumberHash: phoneHash,
                 address: formData.address,
                 city: formData.city,
                 maritalStatus: formData.maritalStatus,

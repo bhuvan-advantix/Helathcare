@@ -36,9 +36,11 @@ export async function ensureLabReportsSchema() {
         { name: "doctor_name", type: "TEXT" },
         { name: "extracted_data", type: "TEXT" },
         { name: "raw_text", type: "TEXT" },
+        { name: "analysis", type: "TEXT" },
         { name: "file_size", type: "INTEGER" },
         { name: "page_count", type: "INTEGER" },
         { name: "file_data", type: "TEXT" },
+        { name: "cloudinary_url", type: "TEXT" },
         { name: "uploaded_at", type: "INTEGER" },
     ];
 
@@ -46,7 +48,7 @@ export async function ensureLabReportsSchema() {
         await client.execute(`
             CREATE TABLE IF NOT EXISTS lab_reports (
                 id TEXT PRIMARY KEY NOT NULL,
-                patient_id TEXT NOT NULL,
+                patient_id TEXT NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
                 file_name TEXT NOT NULL,
                 report_date TEXT,
                 lab_name TEXT,
@@ -54,9 +56,11 @@ export async function ensureLabReportsSchema() {
                 doctor_name TEXT,
                 extracted_data TEXT NOT NULL,
                 raw_text TEXT,
+                analysis TEXT,
                 file_size INTEGER,
                 page_count INTEGER,
                 file_data TEXT,
+                cloudinary_url TEXT,
                 uploaded_at INTEGER
             )
         `);

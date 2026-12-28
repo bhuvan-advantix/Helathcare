@@ -22,7 +22,7 @@ export async function GET(req: NextRequest) {
     try {
         const searchPattern = `%${query}%`;
 
-        // Universal doctor search: search all registered patient profiles.
+        // Search sensitive fields after Drizzle has decrypted them server-side.
         const rawPatients = await db.select({
             id: patients.id, // We want the PATIENT ID for actions/links
             userId: users.id,
@@ -46,15 +46,31 @@ export async function GET(req: NextRequest) {
                         like(users.customId, searchPattern),
                         like(users.name, searchPattern),
                         like(users.email, searchPattern),
-                        like(patients.phoneNumber, searchPattern),
-                        like(patients.chronicConditions, searchPattern),
                     )
                 )
-            )
-            .limit(15);
+            );
+
+        const phoneOrConditionMatches = await db.select({
+            id: patients.id,
+            userId: users.id,
+            name: users.name,
+            email: users.email,
+            image: users.image,
+            customId: users.customId,
+            role: users.role,
+            age: patients.age,
+            gender: patients.gender,
+            dateOfBirth: patients.dateOfBirth,
+            phoneNumber: patients.phoneNumber,
+            chronicConditions: patients.chronicConditions,
+        }).from(patients).innerJoin(users, eq(users.id, patients.userId)).where(eq(users.role, 'patient'));
+
+        const matches = [...rawPatients, ...phoneOrConditionMatches.filter((p) =>
+            p.phoneNumber?.includes(query) || p.chronicConditions?.toLowerCase().includes(query.toLowerCase()))];
+        const uniquePatients = [...new Map(matches.map((p) => [p.id, p])).values()].slice(0, 15);
 
 
-        const matchingPatients = rawPatients.map(p => {
+        const matchingPatients = uniquePatients.map(p => {
             let age = p.age;
             if (p.dateOfBirth) {
                 const birthDate = new Date(p.dateOfBirth);

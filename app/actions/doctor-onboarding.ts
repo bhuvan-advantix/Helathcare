@@ -17,8 +17,9 @@ export async function onboardDoctor(data: any) {
 
     try {
         // Check for existing phone number in Doctors table
-        const existingDoctorPhone = await db.select().from(doctors).where(eq(doctors.phoneNumber, data.phoneNumber)).limit(1);
-        if (existingDoctorPhone.length > 0 && existingDoctorPhone[0].userId !== session.user.id) {
+        const existingDoctorPhone = (await db.select().from(doctors)).find((doctor) =>
+            doctor.phoneNumber === data.phoneNumber && doctor.userId !== session.user.id);
+        if (existingDoctorPhone) {
             return { success: false, error: "Phone number already in use by another doctor account." };
         }
 

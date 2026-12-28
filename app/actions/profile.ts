@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { users, patients, doctors, deletedAccounts } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { hashLookupValue } from '@/lib/security/encrypted-fields';
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 
@@ -61,6 +62,9 @@ export async function updateProfile(userId: string, data: any) {
         }
 
         if (Object.keys(patientUpdates).length > 0) {
+            if (typeof patientUpdates.phoneNumber === 'string') {
+                patientUpdates.phoneNumberHash = hashLookupValue(patientUpdates.phoneNumber);
+            }
             await db.update(patients)
                 .set(patientUpdates)
                 .where(eq(patients.userId, userId));

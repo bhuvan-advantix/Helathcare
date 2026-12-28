@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { hashLookupValue } from '@/lib/security/encrypted-fields';
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { db } from "@/db";
@@ -56,6 +57,7 @@ export async function POST(req: NextRequest) {
                 gender: formData.gender,
                 bloodGroup: formData.bloodGroup,
                 phoneNumber: formData.phone,
+                phoneNumberHash: hashLookupValue(formData.phone),
                 address: formData.address,
                 medicalHistory: formData.medicalHistory,
             });

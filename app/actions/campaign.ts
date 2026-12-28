@@ -5,6 +5,7 @@ import { users, patients, doctorPatientRelations, doctors } from "@/db/schema";
 import { eq, like } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import bcrypt from "bcryptjs";
+import { hashLookupValue } from '@/lib/security/encrypted-fields';
 
 export interface CampaignFormData {
     name: string;
@@ -45,10 +46,6 @@ export async function registerCampaignPatient(formData: CampaignFormData) {
 
         // Clean Aadhaar format
         const cleanAadhaar = (formData.aadhaarNumber || "").replace(/\D/g, "");
-        const formattedAadhaar = cleanAadhaar.length === 12
-            ? `${cleanAadhaar.slice(0, 4)} ${cleanAadhaar.slice(4, 8)} ${cleanAadhaar.slice(8, 12)}`
-            : formData.aadhaarNumber || "";
-
         // Generate Custom ID (#Nrivaa001, #Nrivaa002...)
         const idPrefix = "#Nrivaa";
         const allUsersWithPrefix = await db.select({ customId: users.customId })
@@ -112,11 +109,13 @@ export async function registerCampaignPatient(formData: CampaignFormData) {
 
         const lifestyleString = `Habits: ${habitsString}${vitalsParts.length > 0 ? ` | ${vitalsParts.join(" | ")}` : ""}`;
 
-        // Address string combining State, City & Aadhaar
+        // Aadhaar is stored in its own encrypted field, never in the address.
         const addressParts: string[] = [];
         if (formData.city) addressParts.push(formData.city);
         if (formData.state) addressParts.push(formData.state);
-        if (formattedAadhaar) addressParts.push(`Aadhaar: ${formattedAadhaar}`);
+        if (cleanAadhaar && cleanAadhaar.length !== 12) {
+            return { success: false, error: 'Enter a valid 12-digit Aadhaar number.' };
+        }
 
         // Calculate DOB if missing
         let computedDob = formData.dob;
@@ -132,6 +131,8 @@ export async function registerCampaignPatient(formData: CampaignFormData) {
             dateOfBirth: computedDob || null,
             gender: formData.gender,
             phoneNumber: formattedPhone,
+            phoneNumberHash: hashLookupValue(formattedPhone),
+            aadhaarEncrypted: cleanAadhaar || null,
             address: addressParts.join(", ") || null,
             city: formData.city || "Primary City",
             bloodGroup: formData.bloodGroup || "Unknown",

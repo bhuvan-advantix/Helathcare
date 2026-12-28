@@ -8,7 +8,7 @@ Before enabling identifier or audit helpers, configure secrets outside the
 database and outside source control:
 
 - `ABDM_IDENTIFIER_ENCRYPTION_KEY`: 32-byte hex or base64 key
-- `ABDM_IDENTIFIER_HASH_KEY`: separate 32-byte hex or base64 key (recommended)
+- `ABDM_IDENTIFIER_HASH_KEY`: required separate 32-byte hex or base64 key; it must not reuse `ABDM_IDENTIFIER_ENCRYPTION_KEY`
 - `ABDM_AUDIT_HMAC_KEY`: 32-byte hex or base64 key
 
 Generate a key with Node:

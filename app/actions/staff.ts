@@ -15,6 +15,7 @@ import { createPreCheckinAndSendEmail, createPostCheckinRecord } from "@/app/act
 import { createSignedSession, readSignedSession } from "@/lib/security/signed-session";
 import { allowSecurityAttempt } from "@/lib/security/rate-limit";
 import { syncAppointmentToAbdm } from "@/lib/abdm/sync";
+import { hashLookupValue } from '@/lib/security/encrypted-fields';
 
 const STAFF_SESSION_COOKIE = "staff_session";
 
@@ -190,6 +191,7 @@ export async function registerWalkInPatient(data: {
         age: data.age ? parseInt(data.age) : null,
         bloodGroup: data.bloodGroup ?? null,
         phoneNumber: data.phone,
+        phoneNumberHash: hashLookupValue(data.phone),
         maritalStatus: data.maritalStatus ?? null,
         address: data.address ?? null,
         city: data.city ?? null,

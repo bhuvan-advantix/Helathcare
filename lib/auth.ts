@@ -11,7 +11,7 @@ import { cookies } from "next/headers";
 export const authOptions: NextAuthOptions = {
     adapter: DrizzleAdapter(db, {
         usersTable: users,
-        accountsTable: accounts,
+        accountsTable: accounts as any,
         sessionsTable: sessions,
         verificationTokensTable: verificationTokens,
     }) as any,

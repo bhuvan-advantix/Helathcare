@@ -21,10 +21,7 @@ function encryptionKey(): Buffer {
 }
 
 function hashKey(): Buffer {
-    return decodeKey(
-        process.env.ABDM_IDENTIFIER_HASH_KEY || process.env.ABDM_IDENTIFIER_ENCRYPTION_KEY,
-        'ABDM_IDENTIFIER_HASH_KEY or ABDM_IDENTIFIER_ENCRYPTION_KEY',
-    );
+    return decodeKey(process.env.ABDM_IDENTIFIER_HASH_KEY, 'ABDM_IDENTIFIER_HASH_KEY');
 }
 
 export function encryptAbdmIdentifier(value: string): string {

@@ -1,6 +1,7 @@
 import { sqliteTable, text, integer, primaryKey, uniqueIndex, index } from 'drizzle-orm/sqlite-core';
 import type { AdapterAccount } from 'next-auth/adapters';
 import { v4 as uuidv4 } from 'uuid';
+import { encryptedJson, encryptedText } from '@/lib/security/encrypted-fields';
 
 export const users = sqliteTable('users', {
     id: text('id').primaryKey().$defaultFn(() => uuidv4()),
@@ -22,12 +23,12 @@ export const accounts = sqliteTable('accounts', {
     type: text('type').$type<AdapterAccount['type']>().notNull(),
     provider: text('provider').notNull(),
     providerAccountId: text('providerAccountId').notNull(),
-    refresh_token: text('refresh_token'),
-    access_token: text('access_token'),
+    refresh_token: encryptedText('refresh_token'),
+    access_token: encryptedText('access_token'),
     expires_at: integer('expires_at'),
     token_type: text('token_type'),
     scope: text('scope'),
-    id_token: text('id_token'),
+    id_token: encryptedText('id_token'),
     session_state: text('session_state'),
 }, (account) => ({
     compoundKey: primaryKey({
@@ -60,32 +61,35 @@ export const patients = sqliteTable('patients', {
     userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
 
     // Personal Details
-    dateOfBirth: text('dob'),
+    dateOfBirth: encryptedText('dob'),
     age: integer('age'),
     gender: text('gender'),
-    phoneNumber: text('phone_number'),
-    address: text('address'),
+    phoneNumber: encryptedText('phone_number'),
+    phoneNumberHash: text('phone_number_hash'),
+    aadhaarEncrypted: encryptedText('aadhaar_encrypted'),
+    address: encryptedText('address'),
     city: text('city'),
     maritalStatus: text('marital_status'),
-    emergencyContactName: text('emergency_contact_name'),
-    emergencyContactPhone: text('emergency_contact_phone'),
-    guardianName: text('guardian_name'),
+    emergencyContactName: encryptedText('emergency_contact_name'),
+    emergencyContactPhone: encryptedText('emergency_contact_phone'),
+    guardianName: encryptedText('guardian_name'),
     guardianRelation: text('guardian_relation'),
 
     // Medical Details
-    bloodGroup: text('blood_group'),
-    height: text('height'), // text to allow decimals if needed or simple storage
-    weight: text('weight'),
-    allergies: text('allergies'),
-    currentMedications: text('current_medications'),
-    pastSurgeries: text('past_surgeries'),
-    chronicConditions: text('chronic_conditions'),
-    lifestyle: text('lifestyle'),
-    medicalHistory: text('medical_history'), // Keep legacy if needed
+    bloodGroup: encryptedText('blood_group'),
+    height: encryptedText('height'),
+    weight: encryptedText('weight'),
+    allergies: encryptedText('allergies'),
+    currentMedications: encryptedText('current_medications'),
+    pastSurgeries: encryptedText('past_surgeries'),
+    chronicConditions: encryptedText('chronic_conditions'),
+    lifestyle: encryptedText('lifestyle'),
+    medicalHistory: encryptedText('medical_history'),
 
     createdAt: integer('created_at', { mode: 'timestamp' }).$defaultFn(() => new Date()),
 }, (t) => ({
     userUnique: uniqueIndex('patients_user_id_unique').on(t.userId),
+    phoneHashIndex: index('patients_phone_hash_idx').on(t.phoneNumberHash),
 }));
 
 export const doctors = sqliteTable('doctors', {
@@ -93,16 +97,16 @@ export const doctors = sqliteTable('doctors', {
     userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
 
     // Personal Details
-    dateOfBirth: text('dob'),
+    dateOfBirth: encryptedText('dob'),
     age: integer('age'),
     gender: text('gender'),
-    phoneNumber: text('phone_number'),
-    address: text('address'),
+    phoneNumber: encryptedText('phone_number'),
+    address: encryptedText('address'),
     city: text('city'),
     maritalStatus: text('marital_status'),
-    emergencyContactName: text('emergency_contact_name'),
-    emergencyContactPhone: text('emergency_contact_phone'),
-    guardianName: text('guardian_name'),
+    emergencyContactName: encryptedText('emergency_contact_name'),
+    emergencyContactPhone: encryptedText('emergency_contact_phone'),
+    guardianName: encryptedText('guardian_name'),
     guardianRelation: text('guardian_relation'),
 
     // Professional Details
@@ -143,22 +147,22 @@ export const labReports = sqliteTable('lab_reports', {
     patientId: text('patient_id').notNull().references(() => patients.id, { onDelete: 'cascade' }),
 
     // Report Metadata
-    fileName: text('file_name').notNull(),
-    reportDate: text('report_date'), // Extracted from PDF
-    labName: text('lab_name'), // Extracted from PDF
-    patientName: text('patient_name'), // Extracted from PDF
-    doctorName: text('doctor_name'), // Extracted from PDF
+    fileName: encryptedText('file_name').notNull(),
+    reportDate: encryptedText('report_date'),
+    labName: encryptedText('lab_name'),
+    patientName: encryptedText('patient_name'),
+    doctorName: encryptedText('doctor_name'),
 
     // Extracted Data (stored as JSON)
-    extractedData: text('extracted_data', { mode: 'json' }).notNull(), // Array of test results
-    rawText: text('raw_text'), // Full extracted text for reference
-    analysis: text('analysis'), // AI generated analysis of the report
+    extractedData: encryptedJson('extracted_data').notNull(),
+    rawText: encryptedText('raw_text'),
+    analysis: encryptedText('analysis'),
 
     // File Info
     fileSize: integer('file_size'), // in bytes
     pageCount: integer('page_count'),
-    fileData: text('file_data'), // Base64 encoded file content (legacy - being phased out)
-    cloudinaryUrl: text('cloudinary_url'), // Cloudinary URL for PDF storage
+    fileData: encryptedText('file_data'),
+    cloudinaryUrl: encryptedText('cloudinary_url'),
 
     // Timestamps
     uploadedAt: integer('uploaded_at', { mode: 'timestamp' }).$defaultFn(() => new Date()),
