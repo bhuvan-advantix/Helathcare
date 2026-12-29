@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useRef, useEffect } from 'react';
+import { sanitizeHtml } from '@/lib/security/sanitize';
 import { X, Send, Minimize2, Maximize2, Sparkles, Bot, Minus } from 'lucide-react';
 import { chatWithHealthBot, getPatientContext } from '@/app/actions/healthBot';
 import { useSession } from 'next-auth/react';
@@ -148,7 +149,7 @@ export default function HealthBot() {
                                             ? 'bg-teal-600 text-white rounded-tr-none'
                                             : 'bg-white text-slate-700 border border-slate-100 rounded-tl-none'
                                             }`}
-                                        dangerouslySetInnerHTML={{ __html: msg.content }}
+                                        dangerouslySetInnerHTML={{ __html: sanitizeHtml(msg.content) }}
                                     />
                                 </div>
                             ))}

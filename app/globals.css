@@ -119,6 +119,14 @@ body {
   }
 }
 
+/* Prevent casual right-click save / drag-and-drop on Niraiva logos while keeping parent links clickable */
+img[alt*="Niraiva"] {
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-user-drag: none;
+}
+
 /* ── Voice Command Highlight ─────────────────────────────── */
 @keyframes voiceHighlight {
   0%   { box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.7); outline: 3px solid #f59e0b; }

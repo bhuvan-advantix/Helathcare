@@ -4,13 +4,14 @@ This service consumes structured features produced by the report-extraction laye
 It does not read PDFs or images and it is not a clinically validated model.
 """
 
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 import joblib
 import pandas as pd
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
 from PIL import Image
 import io
 import torch
@@ -108,7 +109,13 @@ def health() -> dict[str, Any]:
     }
 
 
-@app.post("/predict")
+def verify_ml_key(x_ml_service_key: str | None = Header(default=None, alias="X-ML-Service-Key")) -> None:
+    expected = os.environ.get("ML_SERVICE_KEY", "").strip()
+    if not expected or x_ml_service_key != expected:
+        raise HTTPException(status_code=401, detail="Unauthorized")
+
+
+@app.post("/predict", dependencies=[Depends(verify_ml_key)])
 def predict(request: PredictionRequest) -> dict[str, Any]:
     try:
         frame = normalize_features(request.features)
@@ -133,7 +140,7 @@ def predict(request: PredictionRequest) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=f"Prediction failed: {exc}") from exc
 
 
-@app.post("/predict-ct")
+@app.post("/predict-ct", dependencies=[Depends(verify_ml_key)])
 async def predict_ct(file: UploadFile = File(...)) -> dict[str, Any]:
     """Predict one JPG/PNG CT image slice using the locally trained checkpoints."""
     if file.content_type not in {"image/jpeg", "image/png"}:
