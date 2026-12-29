@@ -7,6 +7,7 @@ import { doctors, diabetesRecords } from '@/db/schema';
 import { eq, desc } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { v4 as uuidv4 } from 'uuid';
+import { recordClinicalAuditEvent } from '@/lib/abdm/audit';
 
 export interface DiabetesRecordInput {
     patientId: string;
@@ -36,8 +37,9 @@ export async function addDiabetesRecord(input: DiabetesRecordInput) {
 
     const doctorId = doctorRecord?.id ?? null;
 
+    const recordId = uuidv4();
     await db.insert(diabetesRecords).values({
-        id: uuidv4(),
+        id: recordId,
         patientId: input.patientId,
         doctorId: doctorId,
         hba1c: input.hba1c.trim(),
@@ -51,6 +53,14 @@ export async function addDiabetesRecord(input: DiabetesRecordInput) {
         notes: input.notes?.trim() || null,
         testDate: input.testDate || new Date().toISOString().split('T')[0],
         recordedAt: new Date(),
+    });
+    await recordClinicalAuditEvent({
+        actorUserId: session.user.id,
+        actorType: session.user.role,
+        patientId: input.patientId,
+        action: 'create',
+        resourceType: 'DiabetesRecord',
+        resourceId: recordId,
     });
 
     revalidatePath('/doctor');
@@ -66,6 +76,16 @@ export async function getDiabetesRecordsForPatient(patientId: string) {
         .from(diabetesRecords)
         .where(eq(diabetesRecords.patientId, patientId))
         .orderBy(desc(diabetesRecords.testDate));
+
+    const session = await getServerSession(authOptions);
+    if (session?.user) await recordClinicalAuditEvent({
+        actorUserId: session.user.id,
+        actorType: session.user.role,
+        patientId,
+        action: 'read',
+        resourceType: 'DiabetesRecord',
+        resourceId: patientId,
+    });
 
     return records.map(r => ({
         id: r.id,

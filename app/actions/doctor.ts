@@ -5,6 +5,7 @@ import { doctorPatientRelations, doctors, patients, timelineEvents, users, patie
 import { and, eq, like, asc } from "drizzle-orm";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
+import { recordClinicalAuditEvent } from '@/lib/abdm/audit';
 import { revalidatePath } from "next/cache";
 import { sql } from "drizzle-orm";
 
@@ -53,6 +54,15 @@ export async function getDoctorDashboardStats() {
                 age = calculatedAge;
             }
             return { ...p, age }; // Keep other fields, update age
+        });
+
+        await recordClinicalAuditEvent({
+            actorUserId: session.user.id,
+            actorType: 'doctor',
+            action: 'read',
+            resourceType: 'DoctorPatientRoster',
+            resourceId: doctor.id,
+            metadata: { patientCount: clinicPatients.length },
         });
 
         // 2. Fetch Stats
@@ -157,7 +167,7 @@ export async function completeDoctorAppointment(appointmentId: string) {
     const [doctor] = await db.select({ id: doctors.id }).from(doctors).where(eq(doctors.userId, session.user.id)).limit(1);
     if (!doctor) return { success: false, error: 'Doctor profile not found' };
 
-    const [appointment] = await db.select({ id: timelineEvents.id }).from(timelineEvents).where(and(
+    const [appointment] = await db.select({ id: timelineEvents.id, userId: timelineEvents.userId }).from(timelineEvents).where(and(
         eq(timelineEvents.id, appointmentId),
         eq(timelineEvents.doctorId, doctor.id),
         eq(timelineEvents.eventType, 'appointment'),
@@ -165,6 +175,15 @@ export async function completeDoctorAppointment(appointmentId: string) {
     if (!appointment) return { success: false, error: 'Appointment not found' };
 
     await db.update(timelineEvents).set({ status: 'completed' }).where(eq(timelineEvents.id, appointment.id));
+    const [patient] = await db.select({ id: patients.id }).from(patients).where(eq(patients.userId, appointment.userId)).limit(1);
+    await recordClinicalAuditEvent({
+        actorUserId: session.user.id,
+        actorType: 'doctor',
+        patientId: patient?.id,
+        action: 'update',
+        resourceType: 'Appointment',
+        resourceId: appointment.id,
+    });
     revalidatePath('/doctor/dashboard');
     revalidatePath('/timeline');
     return { success: true };
@@ -193,6 +212,15 @@ export async function removePatientFromClinic(patientId: string) {
                     eq(doctorPatientRelations.patientId, patientId)
                 )
             );
+
+        await recordClinicalAuditEvent({
+            actorUserId: session.user.id,
+            actorType: 'doctor',
+            patientId,
+            action: 'delete',
+            resourceType: 'DoctorPatientRelation',
+            resourceId: `${doctor.id}:${patientId}`,
+        });
 
         revalidatePath('/doctor/dashboard');
         return { success: true, message: "Patient removed from clinic" };

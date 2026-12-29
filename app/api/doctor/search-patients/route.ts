@@ -4,6 +4,7 @@ import { users, patients } from "@/db/schema";
 import { and, eq, like, or } from "drizzle-orm";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
+import { recordClinicalAuditEvent } from '@/lib/abdm/audit';
 
 export async function GET(req: NextRequest) {
     const session = await getServerSession(authOptions);
@@ -83,6 +84,15 @@ export async function GET(req: NextRequest) {
                 age = calculatedAge;
             }
             return { ...p, age };
+        });
+
+        await recordClinicalAuditEvent({
+            actorUserId: session.user.id,
+            actorType: 'doctor',
+            action: 'read',
+            resourceType: 'PatientSearch',
+            resourceId: 'directory',
+            metadata: { resultCount: matchingPatients.length },
         });
 
         return NextResponse.json({ patients: matchingPatients });

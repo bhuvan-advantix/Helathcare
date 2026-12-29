@@ -13,6 +13,7 @@ import { v2 as cloudinary } from 'cloudinary';
 import { generateGeminiText } from '@/lib/gemini';
 import { createHash } from 'crypto';
 import type { DocumentRoute } from './documentRouter';
+import { recordClinicalAuditEvent } from '@/lib/abdm/audit';
 
 // Ensure Cloudinary is configured
 cloudinary.config({
@@ -618,6 +619,15 @@ export async function uploadLabReport(formData: FormData, userId: string) {
                 testResults,
             });
 
+            await recordClinicalAuditEvent({
+                actorUserId: session.user.id,
+                actorType: 'patient',
+                patientId: patient.id,
+                action: 'create',
+                resourceType: 'LabReport',
+                resourceId: report.id,
+            });
+
             return {
                 success: true,
                 reportId: report.id,
@@ -653,6 +663,16 @@ export async function getLabReports(userId: string) {
             orderBy: (labReports, { desc }) => [desc(labReports.uploadedAt)],
         });
 
+        const session = await getServerSession(authOptions);
+        if (session?.user) await recordClinicalAuditEvent({
+            actorUserId: session.user.id,
+            actorType: session.user.role,
+            patientId: patient.id,
+            action: 'read',
+            resourceType: 'LabReportList',
+            resourceId: patient.id,
+        });
+
         return { success: true, reports };
     } catch (error) {
         console.error('Fetch error:', error);
@@ -674,6 +694,15 @@ export async function deleteLabReport(reportId: string) {
 
         // Delete from database
         await db.delete(labReports).where(eq(labReports.id, reportId));
+        const session = await getServerSession(authOptions);
+        await recordClinicalAuditEvent({
+            actorUserId: session?.user?.id,
+            actorType: session?.user?.role || 'application',
+            patientId: access.report.patientId,
+            action: 'delete',
+            resourceType: 'LabReport',
+            resourceId: reportId,
+        });
 
         // Delete from Cloudinary if URL exists
         if (report?.cloudinaryUrl) {
@@ -735,6 +764,14 @@ export async function getLabReport(reportId: string) {
             }
         }
 
+        await recordClinicalAuditEvent({
+            actorUserId: session.user.id,
+            actorType: session.user.role,
+            patientId: report.patientId,
+            action: 'read',
+            resourceType: 'LabReport',
+            resourceId: report.id,
+        });
         return { success: true, report };
     } catch (error) {
         console.error('Fetch error:', error);
@@ -1041,6 +1078,16 @@ export async function getLatestHealthParameters(userId: string) {
             }
         }
 
+        const session = await getServerSession(authOptions);
+        if (session?.user) await recordClinicalAuditEvent({
+            actorUserId: session.user.id,
+            actorType: session.user.role,
+            patientId: patient.id,
+            action: 'read',
+            resourceType: 'HealthParameters',
+            resourceId: patient.id,
+        });
+
         return { success: true, parameters: latestParams };
     } catch (error) {
         console.error('Fetch error:', error);
@@ -1145,6 +1192,16 @@ export async function getHealthHistory(userId: string) {
         const analyses: Record<string, string> = {};
         reports.forEach(r => {
             if (r.analysis) analyses[r.id] = r.analysis;
+        });
+
+        const session = await getServerSession(authOptions);
+        if (session?.user) await recordClinicalAuditEvent({
+            actorUserId: session.user.id,
+            actorType: session.user.role,
+            patientId: patient.id,
+            action: 'read',
+            resourceType: 'HealthHistory',
+            resourceId: patient.id,
         });
 
         return { success: true, history: mergedHistory, analyses };
@@ -1324,6 +1381,15 @@ export async function generateLabAnalysis(labReportId: string) {
         // 6. Save Analysis
         console.log('[generateLabAnalysis] Saving analysis to database');
         await db.update(labReports).set({ analysis }).where(eq(labReports.id, labReportId));
+        const session = await getServerSession(authOptions);
+        await recordClinicalAuditEvent({
+            actorUserId: session?.user?.id,
+            actorType: session?.user?.role || 'application',
+            patientId: report.patientId,
+            action: 'update',
+            resourceType: 'LabReportAnalysis',
+            resourceId: labReportId,
+        });
         revalidatePath('/dashboard/health');
 
         console.log('[generateLabAnalysis] Analysis generation complete');

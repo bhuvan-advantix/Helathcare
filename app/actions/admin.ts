@@ -15,6 +15,7 @@ import { allowSecurityAttempt } from "@/lib/security/rate-limit";
 import { isInteroperabilityStandard } from "@/lib/interoperability/config";
 import type { InteroperabilityStandard } from "@/lib/interoperability/types";
 import { getRegisteredInteroperabilityAdapters } from "@/lib/interoperability";
+import { recordClinicalAuditEvent } from '@/lib/abdm/audit';
 
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL;
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
@@ -111,6 +112,13 @@ export async function getAdminStats() {
     const allLabs = await db.select().from(labAccounts).orderBy(desc(labAccounts.createdAt));
     const allMeds = await db.select().from(medications);
     const allLabReports = await db.select().from(labReports);
+    await recordClinicalAuditEvent({
+        actorType: 'admin',
+        action: 'read',
+        resourceType: 'AdminClinicalOverview',
+        resourceId: 'all-patients',
+        metadata: { patientCount: allPatients.length, reportCount: allLabReports.length },
+    });
 
     // Enrich tickets with user's customId (try userId first, fallback to email lookup)
     const enrichedTickets = await Promise.all(allTickets.map(async (t) => {
@@ -336,6 +344,18 @@ export async function adminUploadLabReport(data: {
     });
 
     if (result.success) {
+        const [report] = await db.select({ id: labReports.id })
+            .from(labReports)
+            .where(eq(labReports.patientId, data.patientId))
+            .orderBy(desc(labReports.uploadedAt))
+            .limit(1);
+        await recordClinicalAuditEvent({
+            actorType: 'admin',
+            patientId: data.patientId,
+            action: 'create',
+            resourceType: 'LabReport',
+            resourceId: report?.id,
+        });
         revalidatePath("/admin/dashboard");
     }
 

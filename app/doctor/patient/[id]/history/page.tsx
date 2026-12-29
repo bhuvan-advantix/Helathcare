@@ -8,6 +8,7 @@ import { getHealthHistory } from "@/app/actions/labReports";
 import DoctorNavbar from "@/components/doctor/DoctorNavbar";
 import Footer from "@/components/Footer";
 import HealthParameters from "@/components/HealthParameters";
+import { recordClinicalAuditEvent } from '@/lib/abdm/audit';
 
 export default async function PatientHistoryPage({ params }: { params: Promise<{ id: string }> }) {
     const session = await getServerSession(authOptions);
@@ -39,6 +40,15 @@ export default async function PatientHistoryPage({ params }: { params: Promise<{
         .where(eq(doctors.userId, session.user.id))
         .limit(1);
     if (!doctor) redirect('/doctor/onboarding');
+
+    await recordClinicalAuditEvent({
+        actorUserId: session.user.id,
+        actorType: 'doctor',
+        patientId: patient.id,
+        action: 'read',
+        resourceType: 'PatientHealthHistory',
+        resourceId: patient.id,
+    });
 
     // Use the same complete history as the patient view, including values
     // extracted from uploaded lab reports as well as saved health parameters.

@@ -16,6 +16,7 @@ import { createSignedSession, readSignedSession } from "@/lib/security/signed-se
 import { allowSecurityAttempt } from "@/lib/security/rate-limit";
 import { syncAppointmentToAbdm } from "@/lib/abdm/sync";
 import { hashLookupValue } from '@/lib/security/encrypted-fields';
+import { recordClinicalAuditEvent } from '@/lib/abdm/audit';
 
 const STAFF_SESSION_COOKIE = "staff_session";
 
@@ -121,6 +122,15 @@ export async function searchPatientByIdOrName(query: string): Promise<{
             p.phoneNumber?.includes(q)
     );
 
+    await recordClinicalAuditEvent({
+        actorUserId: staff.id,
+        actorType: 'staff',
+        action: 'read',
+        resourceType: 'PatientSearch',
+        resourceId: 'directory',
+        metadata: { resultCount: filtered.length },
+    });
+
     return { success: true, patients: filtered };
 }
 
@@ -201,6 +211,15 @@ export async function registerWalkInPatient(data: {
         chronicConditions: data.chronicConditions ?? null,
     });
 
+    await recordClinicalAuditEvent({
+        actorUserId: staff.id,
+        actorType: 'staff',
+        patientId,
+        action: 'create',
+        resourceType: 'PatientProfile',
+        resourceId: patientId,
+    });
+
     revalidatePath("/staff");
     revalidatePath("/admin/dashboard");
     return { success: true, customId, tempPassword, patientEmail: data.email.toLowerCase() };
@@ -251,6 +270,15 @@ export async function getPatientForStaff(patientId: string): Promise<{
         .orderBy(desc(timelineEvents.eventDate))
         .limit(10);
 
+    await recordClinicalAuditEvent({
+        actorUserId: staff.id,
+        actorType: 'staff',
+        patientId,
+        action: 'read',
+        resourceType: 'PatientClinicalOverview',
+        resourceId: patientId,
+    });
+
     return {
         success: true,
         data: { patient, user, vitals, medications: meds, appointments: upcoming, staffHospital: staff.hospitalName },
@@ -285,6 +313,14 @@ export async function recordPatientVitals(
     }).returning({ id: patientVitals.id });
 
     if (insertedVital) {
+        await recordClinicalAuditEvent({
+            actorUserId: staff.id,
+            actorType: 'staff',
+            patientId,
+            action: 'create',
+            resourceType: 'PatientVital',
+            resourceId: insertedVital.id,
+        });
         const bpParts = vitals.bloodPressure?.split('/') || [];
         await syncVitalsToAbdm({
             vitalId: insertedVital.id,
@@ -406,6 +442,14 @@ export async function addPatientToDoctorClinic(
     }
 
     await db.insert(doctorPatientRelations).values({ doctorId, patientId });
+    await recordClinicalAuditEvent({
+        actorUserId: staff.id,
+        actorType: 'staff',
+        patientId,
+        action: 'create',
+        resourceType: 'DoctorPatientRelation',
+        resourceId: `${doctorId}:${patientId}`,
+    });
     revalidatePath("/staff");
     revalidatePath("/staff/dashboard");
     revalidatePath("/doctor/dashboard");
@@ -471,6 +515,14 @@ export async function createAppointmentForPatient(data: {
             .where(eq(patients.userId, data.patientUserId))
             .limit(1);
         if (patient) {
+            await recordClinicalAuditEvent({
+                actorUserId: staff.id,
+                actorType: 'staff',
+                patientId: patient.id,
+                action: 'create',
+                resourceType: 'Appointment',
+                resourceId: insertedAppt.id,
+            });
             await syncAppointmentToAbdm({
                 appointmentId: insertedAppt.id,
                 patientId: patient.id,

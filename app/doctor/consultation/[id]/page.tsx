@@ -6,6 +6,7 @@ import { patients, users, labReports, healthParameters, timelineEvents, medicati
 import { eq, and, desc } from "drizzle-orm";
 import DoctorConsultationView from "@/components/doctor/DoctorConsultationView";
 import DoctorNavbar from "@/components/doctor/DoctorNavbar";
+import { recordClinicalAuditEvent } from '@/lib/abdm/audit';
 
 export default async function ConsultationPage({ params }: { params: Promise<{ id: string }> }) {
     const session = await getServerSession(authOptions);
@@ -42,6 +43,15 @@ export default async function ConsultationPage({ params }: { params: Promise<{ i
     if (!doctorRow.length) redirect('/doctor/onboarding');
     const { doctor, userName: doctorUserName } = doctorRow[0];
     const doctorWithName = { ...doctor, userName: doctorUserName };
+
+    await recordClinicalAuditEvent({
+        actorUserId: session.user.id,
+        actorType: 'doctor',
+        patientId: patient.id,
+        action: 'read',
+        resourceType: 'ConsultationWorkspace',
+        resourceId: patient.id,
+    });
 
     // Parallel Fetching of all medical data
     const [

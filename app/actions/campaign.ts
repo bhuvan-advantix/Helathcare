@@ -6,6 +6,7 @@ import { eq, like } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import bcrypt from "bcryptjs";
 import { hashLookupValue } from '@/lib/security/encrypted-fields';
+import { recordClinicalAuditEvent } from '@/lib/abdm/audit';
 
 export interface CampaignFormData {
     name: string;
@@ -142,6 +143,14 @@ export async function registerCampaignPatient(formData: CampaignFormData) {
             lifestyle: lifestyleString,
             medicalHistory: "Health Screening Campaign Intake",
         }).returning();
+
+        await recordClinicalAuditEvent({
+            actorType: 'campaign_intake',
+            patientId: newPatient.id,
+            action: 'create',
+            resourceType: 'PatientProfile',
+            resourceId: newPatient.id,
+        });
 
         // Automatically link patient to main clinic doctor
         const [defaultDoctor] = await db.select().from(doctors).limit(1);

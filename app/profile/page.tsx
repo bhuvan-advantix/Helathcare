@@ -9,6 +9,7 @@ import DoctorProfileView from '@/components/DoctorProfileView';
 import DashboardNavbar from '@/components/DashboardNavbar';
 import DoctorNavbar from '@/components/doctor/DoctorNavbar';
 import Footer from '@/components/Footer';
+import { recordClinicalAuditEvent } from '@/lib/abdm/audit';
 
 export default async function ProfilePage() {
     const session = await getServerSession(authOptions);
@@ -37,6 +38,15 @@ export default async function ProfilePage() {
         const [doctor] = await db.select().from(doctors).where(eq(doctors.userId, userId)).limit(1);
         doctorData = doctor;
     }
+
+    await recordClinicalAuditEvent({
+        actorUserId: userId,
+        actorType: userData.role || 'user',
+        patientId: patientData?.id,
+        action: 'read',
+        resourceType: patientData ? 'PatientProfile' : 'PractitionerProfile',
+        resourceId: patientData?.id ?? doctorData?.id ?? userId,
+    });
 
     // Prepare data object
     const user = {

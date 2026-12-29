@@ -9,6 +9,7 @@ import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { syncLabOrderToAbdm } from "@/lib/abdm/sync";
 import { readSignedSession } from "@/lib/security/signed-session";
+import { recordClinicalAuditEvent } from '@/lib/abdm/audit';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -52,6 +53,7 @@ export async function addLabOrders(
 ): Promise<{ success: boolean; error?: string }> {
     const doctorId = await getDoctorId();
     if (!doctorId) return { success: false, error: "Unauthorized" };
+    const session = await getServerSession(authOptions);
 
     const filtered = orders.filter(o => o.name.trim() !== "");
     if (filtered.length === 0) return { success: true }; // nothing to save
@@ -72,6 +74,14 @@ export async function addLabOrders(
             }).returning({ id: labOrders.id });
 
             if (insertedOrder) {
+                await recordClinicalAuditEvent({
+                    actorUserId: session?.user?.id,
+                    actorType: 'doctor',
+                    patientId,
+                    action: 'create',
+                    resourceType: 'LabOrder',
+                    resourceId: insertedOrder.id,
+                });
                 await syncLabOrderToAbdm({
                     orderId: insertedOrder.id,
                     patientId,
@@ -102,6 +112,14 @@ export async function getLabOrdersForPatient(
         const rows = await db.select().from(labOrders)
             .where(eq(labOrders.patientId, patientId))
             .orderBy(desc(labOrders.orderedAt));
+        await recordClinicalAuditEvent({
+            actorUserId: staff?.staffId ?? lab?.labId,
+            actorType: staff ? 'staff' : 'lab',
+            patientId,
+            action: 'read',
+            resourceType: 'LabOrderList',
+            resourceId: patientId,
+        });
         return { success: true, orders: rows };
     } catch (e: any) {
         return { success: false, error: e.message };
@@ -123,9 +141,19 @@ export async function markLabOrdersPaid(
     try {
         const now = new Date();
         for (const id of orderIds) {
-            await db.update(labOrders)
+            const [updated] = await db.update(labOrders)
                 .set({ isPaid: true, paidAt: now, paidBy })
-                .where(eq(labOrders.id, id));
+                .where(eq(labOrders.id, id))
+                .returning({ id: labOrders.id, patientId: labOrders.patientId });
+            if (updated) await recordClinicalAuditEvent({
+                actorUserId: staff?.staffId ?? lab?.labId,
+                actorType: staff ? 'staff' : 'lab',
+                patientId: updated.patientId,
+                action: 'update',
+                resourceType: 'LabOrder',
+                resourceId: updated.id,
+                metadata: { field: 'payment_status' },
+            });
         }
         return { success: true };
     } catch (e: any) {

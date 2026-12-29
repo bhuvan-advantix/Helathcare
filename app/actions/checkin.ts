@@ -8,6 +8,7 @@ import { revalidatePath } from "next/cache";
 import { sendPreCheckinEmail, sendPostCheckinEmail } from "@/lib/email";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
+import { recordClinicalAuditEvent } from '@/lib/abdm/audit';
 import { readSignedSession } from "@/lib/security/signed-session";
 
 // ─── Token Generator ──────────────────────────────────────────────────────────
@@ -270,6 +271,15 @@ export async function submitPreCheckin(
             })
             .where(eq(preCheckins.token, token));
 
+        await recordClinicalAuditEvent({
+            actorUserId: session.user.id,
+            actorType: 'patient',
+            patientId: record.patientId,
+            action: 'update',
+            resourceType: 'PreCheckin',
+            resourceId: record.id,
+        });
+
         return { success: true };
     } catch (error: any) {
         console.error('[Checkin] submitPreCheckin failed:', error);
@@ -315,6 +325,15 @@ export async function submitPostCheckin(
                 answers,
             })
             .where(eq(postCheckins.token, token));
+
+        await recordClinicalAuditEvent({
+            actorUserId: session.user.id,
+            actorType: 'patient',
+            patientId: record.patientId,
+            action: 'update',
+            resourceType: 'PostCheckin',
+            resourceId: record.id,
+        });
 
         return { success: true };
     } catch (error: any) {

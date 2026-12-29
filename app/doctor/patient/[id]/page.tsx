@@ -11,6 +11,7 @@ import ConsentRequestPanel from "@/components/ConsentRequestPanel";
 import { autoStopExpiredMedications } from "@/app/actions/medications";
 import { getDiagnosticsForPatient } from "@/app/actions/diagnostic";
 import { getHealthHistory } from "@/app/actions/labReports";
+import { recordClinicalAuditEvent } from '@/lib/abdm/audit';
 
 export default async function PatientPage({ params }: { params: Promise<{ id: string }> }) {
     const session = await getServerSession(authOptions);
@@ -36,6 +37,15 @@ export default async function PatientPage({ params }: { params: Promise<{ id: st
     }
 
     const { patient, user } = patientData[0];
+
+    await recordClinicalAuditEvent({
+        actorUserId: session.user.id,
+        actorType: 'doctor',
+        patientId: patient.id,
+        action: 'read',
+        resourceType: 'PatientClinicalOverview',
+        resourceId: patient.id,
+    });
 
     // Fetch Doctor's ID (current session user)
     const [doctor] = await db.select().from(doctors).where(eq(doctors.userId, session.user.id)).limit(1);

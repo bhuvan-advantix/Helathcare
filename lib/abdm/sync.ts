@@ -10,9 +10,9 @@ import {
     abdmDocumentVersions,
     abdmPractitioners,
     abdmEncounters,
-    abdmAuditEvents,
 } from '@/db/schema';
-import { and, eq } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
+import { recordAbdmAuditEvent, type AbdmAuditAction } from '@/lib/abdm/audit';
 import {
     mapFhirPatient,
     mapFhirPractitioner,
@@ -28,6 +28,13 @@ function hashPayload(payload: unknown): string {
     return crypto.createHash('sha256').update(JSON.stringify(payload)).digest('hex');
 }
 
+function withMetaProfile<T extends Record<string, unknown>>(payload: T, profileUrl: string): T & { meta: { profile: string[] } } {
+    return {
+        ...payload,
+        meta: { profile: [profileUrl] },
+    };
+}
+
 function assertFhirPayload(payload: unknown, expectedType: string, expectedId: string) {
     const resource = payload as { resourceType?: unknown; id?: unknown };
     if (resource?.resourceType !== expectedType || resource?.id !== expectedId) {
@@ -36,6 +43,94 @@ function assertFhirPayload(payload: unknown, expectedType: string, expectedId: s
 }
 
 /** Keep the ABDM catalog row linked to the source record for every resource. */
+async function insertAbdmClinicalResourceVersion(input: {
+    resourceType: string;
+    resourceId: string;
+    patientId: string;
+    profileUrl: string;
+    sourceTable: string;
+    sourceRecordId: string;
+    payloadJson: unknown;
+    payloadHash: string;
+    effectiveAt: Date;
+    now: Date;
+}) {
+    const existing = await db
+        .select({
+            resourceVersion: abdmClinicalResources.resourceVersion,
+            payloadHash: abdmClinicalResources.payloadHash,
+        })
+        .from(abdmClinicalResources)
+        .where(
+            and(
+                eq(abdmClinicalResources.resourceType, input.resourceType),
+                eq(abdmClinicalResources.resourceId, input.resourceId)
+            )
+        )
+        .orderBy(desc(abdmClinicalResources.resourceVersion))
+        .limit(1);
+
+    if (existing.length > 0 && existing[0].payloadHash === input.payloadHash) {
+        return;
+    }
+
+    const nextVersion = existing.length > 0 ? existing[0].resourceVersion + 1 : 1;
+
+    await db.insert(abdmClinicalResources).values({
+        id: crypto.randomUUID(),
+        resourceType: input.resourceType,
+        resourceId: input.resourceId,
+        patientId: input.patientId,
+        profileUrl: input.profileUrl,
+        sourceTable: input.sourceTable,
+        sourceRecordId: input.sourceRecordId,
+        resourceVersion: nextVersion,
+        payloadJson: input.payloadJson,
+        payloadHash: input.payloadHash,
+        effectiveAt: input.effectiveAt,
+        lastUpdated: input.now,
+        createdAt: input.now,
+        updatedAt: input.now,
+    }).onConflictDoNothing();
+}
+
+async function insertAbdmDocumentVersion(input: {
+    documentId: string;
+    storageUri: string;
+    contentHash: string;
+    mimeType: string;
+    createdByUserId?: string | null;
+    now: Date;
+}) {
+    const existing = await db
+        .select({
+            documentVersion: abdmDocumentVersions.documentVersion,
+            contentHash: abdmDocumentVersions.contentHash,
+        })
+        .from(abdmDocumentVersions)
+        .where(eq(abdmDocumentVersions.documentId, input.documentId))
+        .orderBy(desc(abdmDocumentVersions.documentVersion))
+        .limit(1);
+
+    if (existing.length > 0 && existing[0].contentHash === input.contentHash) {
+        return;
+    }
+
+    const nextVersion = existing.length > 0 ? existing[0].documentVersion + 1 : 1;
+
+    await db.insert(abdmDocumentVersions).values({
+        id: crypto.randomUUID(),
+        documentId: input.documentId,
+        documentVersion: nextVersion,
+        storageUri: input.storageUri,
+        contentHash: input.contentHash,
+        mimeType: input.mimeType,
+        status: 'current',
+        createdByUserId: input.createdByUserId ?? null,
+        createdAt: input.now,
+    }).onConflictDoNothing();
+}
+
 async function ensureAbdmMetadata(input: {
     patientId?: string;
     resourceType: string;
@@ -240,24 +335,21 @@ async function recordAuditEvent(params: {
     actorUserId?: string;
     actorType?: string;
     patientId?: string;
-    action: string;
+    action: AbdmAuditAction;
     resourceType: string;
     resourceId: string;
     outcome?: 'success' | 'failure';
 }) {
     try {
-        const now = new Date();
-        await db.insert(abdmAuditEvents).values({
-            id: crypto.randomUUID(),
-            patientId: params.patientId ?? null,
-            actorUserId: params.actorUserId ?? null,
+        await recordAbdmAuditEvent({
+            patientId: params.patientId,
+            actorUserId: params.actorUserId,
             actorType: params.actorType ?? 'system',
             action: params.action,
             resourceType: params.resourceType,
             resourceId: params.resourceId,
             outcome: params.outcome ?? 'success',
-            eventAt: now,
-            createdAt: now,
+            metadata: { source: 'abdm_sync' },
         });
     } catch (err) {
         console.error('[ABDM Sync] Audit log failed:', err);
@@ -489,18 +581,14 @@ export async function syncLabReportToAbdm(input: {
             updatedAt: now,
         }).onConflictDoNothing();
 
-        await db.insert(abdmDocumentVersions).values({
-            id: crypto.randomUUID(),
+        await insertAbdmDocumentVersion({
             documentId: docId,
-            documentVersion: 1,
             storageUri,
             contentHash: diagHash,
             mimeType: input.sourceMimeType || 'application/pdf',
-            status: 'current',
-            sizeBytes: input.fileSize ?? null,
             createdByUserId: input.userId ?? null,
-            createdAt: now,
-        }).onConflictDoNothing();
+            now,
+        });
 
         await recordAuditEvent({
             actorUserId: input.userId,

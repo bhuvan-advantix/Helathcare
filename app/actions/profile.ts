@@ -7,6 +7,7 @@ import { revalidatePath } from "next/cache";
 import { hashLookupValue } from '@/lib/security/encrypted-fields';
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
+import { recordClinicalAuditEvent } from '@/lib/abdm/audit';
 
 // ... (imports)
 
@@ -110,6 +111,18 @@ export async function updateProfile(userId: string, data: any) {
                 .where(eq(doctors.userId, userId));
         }
 
+        const [patientForAudit] = session.user.role === 'patient'
+            ? await db.select({ id: patients.id }).from(patients).where(eq(patients.userId, userId)).limit(1)
+            : [];
+        await recordClinicalAuditEvent({
+            actorUserId: session.user.id,
+            actorType: session.user.role,
+            patientId: patientForAudit?.id,
+            action: 'update',
+            resourceType: session.user.role === 'patient' ? 'PatientProfile' : 'PractitionerProfile',
+            resourceId: userId,
+        });
+
         revalidatePath('/dashboard');
         revalidatePath('/profile');
         return { success: true };
@@ -149,6 +162,18 @@ export async function deleteAccount(userId: string) {
                 where: eq(doctors.userId, userId)
             });
         }
+
+        const patientId = user.role === 'patient' && profileData && 'id' in profileData
+            ? String(profileData.id)
+            : undefined;
+        await recordClinicalAuditEvent({
+            actorUserId: session.user.id,
+            actorType: session.user.role,
+            patientId,
+            action: 'delete',
+            resourceType: 'Account',
+            resourceId: userId,
+        });
 
         // 3. Archive to Deleted Accounts
         await db.insert(deletedAccounts).values({

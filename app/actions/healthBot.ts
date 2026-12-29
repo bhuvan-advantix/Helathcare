@@ -4,6 +4,9 @@ import { db } from '@/db';
 import { labReports, patients, users } from '@/db/schema';
 import { eq, desc } from 'drizzle-orm';
 import { generateGeminiText } from '@/lib/gemini';
+import { getServerSession } from 'next-auth';
+import { authOptions } from '@/lib/auth';
+import { recordClinicalAuditEvent } from '@/lib/abdm/audit';
 
 export async function getPatientContext(userId: string) {
 
@@ -28,6 +31,16 @@ export async function getPatientContext(userId: string) {
             .where(eq(labReports.patientId, patient.id))
             .orderBy(desc(labReports.uploadedAt))
             .limit(3);
+
+        const session = await getServerSession(authOptions);
+        if (session?.user) await recordClinicalAuditEvent({
+            actorUserId: session.user.id,
+            actorType: session.user.role,
+            patientId: patient.id,
+            action: 'read',
+            resourceType: 'HealthBotContext',
+            resourceId: patient.id,
+        });
 
         const context = `
         PATIENT PROFILE:

@@ -1,8 +1,9 @@
 "use server";
 
 import { db } from "@/db";
+import { recordClinicalAuditEvent } from '@/lib/abdm/audit';
 import { labAccounts, patients, users } from "@/db/schema";
-import { eq, sql } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
 import { cookies } from "next/headers";
 import bcrypt from "bcryptjs";
 import { revalidatePath } from "next/cache";
@@ -90,6 +91,15 @@ export async function searchPatientForLab(query: string) {
     const [patient] = await db.select().from(patients).where(eq(patients.userId, user.id)).limit(1);
     if (!patient) return null;
 
+    await recordClinicalAuditEvent({
+        actorUserId: session.labId,
+        actorType: 'lab',
+        patientId: patient.id,
+        action: 'read',
+        resourceType: 'PatientLabSearch',
+        resourceId: patient.id,
+    });
+
     return {
         patientId: patient.id,
         name: user.name,
@@ -142,6 +152,14 @@ export async function labUploadReport(data: {
             });
             if (reResult.success) {
                 await db.delete(labReports).where(eq(labReports.id, existing.id));
+                await recordClinicalAuditEvent({
+                    actorUserId: session.labId,
+                    actorType: 'lab',
+                    patientId: data.patientId,
+                    action: 'update',
+                    resourceType: 'LabReport',
+                    resourceId: existing.id,
+                });
                 revalidatePath('/dashboard');
             }
             return reResult.success
@@ -163,6 +181,19 @@ export async function labUploadReport(data: {
 
     if (result.success) {
         revalidatePath('/dashboard');
+        const [report] = await db.select({ id: labReports.id })
+            .from(labReports)
+            .where(and(eq(labReports.patientId, data.patientId), eq(labReports.fileName, data.fileName)))
+            .orderBy(desc(labReports.uploadedAt))
+            .limit(1);
+        await recordClinicalAuditEvent({
+            actorUserId: session.labId,
+            actorType: 'lab',
+            patientId: data.patientId,
+            action: 'create',
+            resourceType: 'LabReport',
+            resourceId: report?.id,
+        });
     }
 
     return result.success

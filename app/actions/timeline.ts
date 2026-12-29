@@ -7,6 +7,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { revalidatePath } from "next/cache";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
+import { recordClinicalAuditEvent } from '@/lib/abdm/audit';
 
 export type TimelineEvent = {
     id: string;
@@ -80,6 +81,15 @@ export async function getTimelineEvents(userId: string) {
             return dateB - dateA; // Descending
         });
 
+        if (patient) await recordClinicalAuditEvent({
+            actorUserId: session.user.id,
+            actorType: session.user.role,
+            patientId: patient.id,
+            action: 'read',
+            resourceType: 'ClinicalTimeline',
+            resourceId: patient.id,
+        });
+
         return { success: true, events: allEvents };
     } catch (error) {
         console.error("Error fetching timeline events:", error);
@@ -116,7 +126,7 @@ export async function addTimelineEvent(data: {
             if (!report) return { success: false, error: "Unauthorized" };
         }
 
-        await db.insert(timelineEvents).values({
+        const [insertedEvent] = await db.insert(timelineEvents).values({
             userId: data.userId,
             title: data.title,
             description: data.description,
@@ -125,6 +135,17 @@ export async function addTimelineEvent(data: {
             status: data.status || 'pending',
             reportId: data.reportId,
             createdBy: 'patient', // manually added by patient
+        }).returning({ id: timelineEvents.id });
+
+        const [patientForAudit] = await db.select({ id: patients.id })
+            .from(patients).where(eq(patients.userId, session.user.id)).limit(1);
+        await recordClinicalAuditEvent({
+            actorUserId: session.user.id,
+            actorType: session.user.role,
+            patientId: patientForAudit?.id,
+            action: 'create',
+            resourceType: 'TimelineEvent',
+            resourceId: insertedEvent.id,
         });
 
         revalidatePath('/timeline');

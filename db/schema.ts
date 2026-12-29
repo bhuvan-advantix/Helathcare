@@ -539,14 +539,15 @@ export const abdmConsentRecords = sqliteTable('abdm_consent_records', {
 
 export const abdmAuditEvents = sqliteTable('abdm_audit_events', {
     id: text('id').primaryKey(),
-    patientId: text('patient_id').references(() => patients.id, { onDelete: 'set null' }),
-    actorUserId: text('actor_user_id').references(() => users.id, { onDelete: 'set null' }),
+    // Audit identifiers remain as historical references after account deletion.
+    patientId: text('patient_id'),
+    actorUserId: text('actor_user_id'),
     actorType: text('actor_type').notNull(),
     action: text('action').notNull(),
     purpose: text('purpose'),
     resourceType: text('resource_type'),
     resourceId: text('resource_id'),
-    consentId: text('consent_id').references(() => abdmConsentRecords.id, { onDelete: 'set null' }),
+    consentId: text('consent_id'),
     requestId: text('request_id'),
     sourceIp: text('source_ip'),
     userAgent: text('user_agent'),

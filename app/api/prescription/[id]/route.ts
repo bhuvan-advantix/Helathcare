@@ -4,6 +4,7 @@ import { authOptions } from '@/lib/auth';
 import { db } from '@/db';
 import { doctors, patients, prescriptions, users } from '@/db/schema';
 import { eq } from 'drizzle-orm';
+import { recordClinicalAuditEvent } from '@/lib/abdm/audit';
 
 function doctorDisplayName(value: unknown) {
     const name = String(value ?? '').trim();
@@ -226,6 +227,16 @@ export async function GET(
         } else {
             return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
         }
+
+        await recordClinicalAuditEvent({
+            actorUserId: session.user.id,
+            actorType: session.user.role,
+            patientId: rx.patientId,
+            action: 'read',
+            resourceType: 'Prescription',
+            resourceId: rx.id,
+            metadata: { mode: mode === 'download' ? 'download' : 'view' },
+        });
 
         if (!rx.cloudinaryUrl) {
             return NextResponse.json({ error: 'PDF not available' }, { status: 404 });

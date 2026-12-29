@@ -8,6 +8,7 @@ import { eq, desc, like } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { syncPatientToAbdm, syncPractitionerToAbdm } from "@/lib/abdm/sync";
 import { hashLookupValue } from '@/lib/security/encrypted-fields';
+import { recordClinicalAuditEvent } from '@/lib/abdm/audit';
 
 export async function completeOnboarding(role: "patient" | "doctor", formData: any, avatarUrl?: string) {
     const session = await getServerSession(authOptions);
@@ -149,6 +150,14 @@ export async function completeOnboarding(role: "patient" | "doctor", formData: a
             }).returning({ id: patients.id });
 
             if (insertedPatient?.id) {
+                await recordClinicalAuditEvent({
+                    actorUserId: session.user.id,
+                    actorType: 'patient',
+                    patientId: insertedPatient.id,
+                    action: 'create',
+                    resourceType: 'PatientProfile',
+                    resourceId: insertedPatient.id,
+                });
                 await syncPatientToAbdm({
                     patientId: insertedPatient.id,
                     userId,
@@ -185,6 +194,13 @@ export async function completeOnboarding(role: "patient" | "doctor", formData: a
             }).returning({ id: doctors.id });
 
             if (insertedDoctor?.id) {
+                await recordClinicalAuditEvent({
+                    actorUserId: session.user.id,
+                    actorType: 'doctor',
+                    action: 'create',
+                    resourceType: 'PractitionerProfile',
+                    resourceId: insertedDoctor.id,
+                });
                 await syncPractitionerToAbdm({
                     doctorId: insertedDoctor.id,
                     userId,

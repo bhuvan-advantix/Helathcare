@@ -8,6 +8,7 @@ import PatientDashboard from '@/components/PatientDashboard';
 import { getLatestHealthParameters } from '@/app/actions/labReports';
 import { autoStopExpiredMedications } from '@/app/actions/medications';
 import { getPrescriptionsForPatient } from '@/app/actions/consultation';
+import { recordClinicalAuditEvent } from '@/lib/abdm/audit';
 
 export default async function DashboardPage() {
     const session = await getServerSession(authOptions);
@@ -221,6 +222,15 @@ export default async function DashboardPage() {
         upcomingAppointments: upcomingAppointmentsForDashboard,
         prescriptions: patientPrescriptions,
     };
+
+    if (patientData) await recordClinicalAuditEvent({
+        actorUserId: userId,
+        actorType: 'patient',
+        patientId: patientData.id,
+        action: 'read',
+        resourceType: 'PatientDashboard',
+        resourceId: patientData.id,
+    });
 
     return <PatientDashboard data={dashboardData} />;
 }

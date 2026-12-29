@@ -13,6 +13,7 @@ import {
     rejectAbdmConsent,
     revokeAbdmConsent,
 } from '@/lib/abdm/database-workflows';
+import { recordClinicalAuditEvent } from '@/lib/abdm/audit';
 
 const ALLOWED_CATEGORIES = new Set([
     'Patient', 'DiagnosticReport', 'Observation', 'MedicationRequest',
@@ -57,6 +58,15 @@ export async function getMyConsents() {
         .from(abdmConsentRecords)
         .where(eq(abdmConsentRecords.patientId, context.patient.id))
         .orderBy(desc(abdmConsentRecords.updatedAt));
+
+    await recordClinicalAuditEvent({
+        actorUserId: context.userId,
+        actorType: 'patient',
+        patientId: context.patient.id,
+        action: 'read',
+        resourceType: 'ConsentList',
+        resourceId: context.patient.id,
+    });
 
     return {
         success: true as const,
@@ -136,6 +146,14 @@ export async function getProviderConsents(patientId: string) {
         eq(abdmConsentRecords.requesterType, requester.type),
         eq(abdmConsentRecords.requesterId, requester.id),
     )).orderBy(desc(abdmConsentRecords.updatedAt));
+    await recordClinicalAuditEvent({
+        actorUserId: requester.actorUserId,
+        actorType: requester.type,
+        patientId,
+        action: 'read',
+        resourceType: 'ConsentList',
+        resourceId: patientId,
+    });
     return { success: true as const, data: rows.map(row => ({
         ...row,
         dataCategories: Array.isArray(row.dataCategories) ? row.dataCategories : [],

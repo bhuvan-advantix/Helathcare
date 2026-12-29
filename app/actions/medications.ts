@@ -9,6 +9,7 @@ import { authOptions } from "@/lib/auth";
 import { eq, and, or } from "drizzle-orm";
 import { patients } from "@/db/schema";
 import { syncMedicationToAbdm } from "@/lib/abdm/sync";
+import { recordClinicalAuditEvent } from '@/lib/abdm/audit';
 
 interface AddMedicationData {
     name: string;
@@ -75,6 +76,15 @@ export async function addMedication(patientId: string, data: AddMedicationData):
             addedBy: addedBy
         }).returning({ id: medications.id });
 
+        await recordClinicalAuditEvent({
+            actorUserId: session.user.id,
+            actorType: session.user.role,
+            patientId,
+            action: 'create',
+            resourceType: 'Medication',
+            resourceId: insertedMed.id,
+        });
+
         if (insertedMed?.id) {
             await syncMedicationToAbdm({
                 medicationId: insertedMed.id,
@@ -126,6 +136,15 @@ export async function stopMedication(medicationId: string): Promise<{ success: b
             return { success: false, error: "Medication not found or permission denied" };
         }
 
+        await recordClinicalAuditEvent({
+            actorUserId: session.user.id,
+            actorType: session.user.role,
+            patientId: result[0].patientId,
+            action: 'update',
+            resourceType: 'Medication',
+            resourceId: result[0].updatedId,
+        });
+
         revalidatePath("/dashboard");
         revalidatePath(`/doctor/patient/${result[0].patientId}`);
         revalidatePath("/profile");
@@ -165,6 +184,15 @@ export async function restartMedication(medicationId: string): Promise<{ success
             return { success: false, error: "Medication not found or permission denied" };
         }
 
+        await recordClinicalAuditEvent({
+            actorUserId: session.user.id,
+            actorType: session.user.role,
+            patientId: result[0].patientId,
+            action: 'update',
+            resourceType: 'Medication',
+            resourceId: result[0].updatedId,
+        });
+
         revalidatePath("/dashboard");
         revalidatePath(`/doctor/patient/${result[0].patientId}`);
         revalidatePath("/profile");
@@ -197,6 +225,15 @@ export async function hideMedication(medicationId: string): Promise<{ success: b
         if (result.length === 0) {
             return { success: false, error: "Medication not found" };
         }
+
+        await recordClinicalAuditEvent({
+            actorUserId: session.user.id,
+            actorType: session.user.role,
+            patientId: result[0].patientId,
+            action: 'update',
+            resourceType: 'Medication',
+            resourceId: result[0].updatedId,
+        });
 
         revalidatePath(`/doctor/patient/${result[0].patientId}`);
         revalidatePath("/profile");
@@ -249,6 +286,7 @@ export async function updateMedication(
             return { success: false, error: "Unauthorized" };
         }
 
+        let auditedMedicationId = medicationId;
         if (!isLegacy) {
             const result = await db.update(medications).set({
                 name: data.name,
@@ -266,7 +304,7 @@ export async function updateMedication(
             }
         } else {
             const addedBy = `Dr. ${session.user.name}`;
-            await db.insert(medications).values({
+            const [insertedMedication] = await db.insert(medications).values({
                 patientId: patientId,
                 name: data.name,
                 dosage: data.dosage,
@@ -275,7 +313,8 @@ export async function updateMedication(
                 durationDays: data.durationDays ?? null,
                 status: data.status || "Active",
                 addedBy: addedBy
-            });
+            }).returning({ id: medications.id });
+            auditedMedicationId = insertedMedication.id;
 
             if (data.originalName) {
                 const patientData = await db.select({ currentMedications: patients.currentMedications }).from(patients).where(eq(patients.id, patientId)).limit(1);
@@ -288,6 +327,15 @@ export async function updateMedication(
                 }
             }
         }
+
+        await recordClinicalAuditEvent({
+            actorUserId: session.user.id,
+            actorType: session.user.role,
+            patientId,
+            action: isLegacy ? 'create' : 'update',
+            resourceType: 'Medication',
+            resourceId: auditedMedicationId,
+        });
 
         revalidatePath("/dashboard");
         revalidatePath(`/doctor/patient/${patientId}`);

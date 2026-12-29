@@ -7,6 +7,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
 import { syncMedicationToAbdm, syncAllergyToAbdm } from "@/lib/abdm/sync";
+import { recordClinicalAuditEvent } from '@/lib/abdm/audit';
 
 async function doctorCanAccessPatient(userId: string, patientId: string) {
     const [doctor] = await db.select({ id: doctors.id }).from(doctors).where(eq(doctors.userId, userId)).limit(1);
@@ -48,6 +49,15 @@ export async function updateItemStatus(
             await db.update(patientConditions).set({ status }).where(eq(patientConditions.id, itemId));
         }
 
+        await recordClinicalAuditEvent({
+            actorUserId: session.user.id,
+            actorType: 'doctor',
+            patientId,
+            action: 'update',
+            resourceType: type === 'medication' ? 'Medication' : type === 'allergy' ? 'Allergy' : 'Condition',
+            resourceId: itemId,
+        });
+
         revalidatePath('/doctor/patient/[id]');
         return { success: true };
     } catch (error) {
@@ -81,6 +91,14 @@ export async function addMedication(data: any) {
             // Implementation: addedBy text is used for display.
         }).returning({ id: medications.id });
         if (insertedMedication) {
+            await recordClinicalAuditEvent({
+                actorUserId: session.user.id,
+                actorType: 'doctor',
+                patientId: data.patientId,
+                action: 'create',
+                resourceType: 'Medication',
+                resourceId: insertedMedication.id,
+            });
             await syncMedicationToAbdm({
                 medicationId: insertedMedication.id,
                 patientId: data.patientId,
@@ -118,6 +136,14 @@ export async function addAllergy(data: any) {
             doctorId: doctor?.id
         }).returning({ id: patientAllergies.id });
         if (insertedAllergy) {
+            await recordClinicalAuditEvent({
+                actorUserId: session.user.id,
+                actorType: 'doctor',
+                patientId: data.patientId,
+                action: 'create',
+                resourceType: 'Allergy',
+                resourceId: insertedAllergy.id,
+            });
             await syncAllergyToAbdm({
                 allergyId: insertedAllergy.id,
                 patientId: data.patientId,
@@ -145,10 +171,18 @@ export async function addPrivateNote(data: any) {
             return { success: false, error: "Unauthorized" };
         }
         const [doctor] = await db.select({ id: doctors.id }).from(doctors).where(eq(doctors.userId, session.user.id)).limit(1);
-        await db.insert(doctorPrivateNotes).values({
+        const [insertedNote] = await db.insert(doctorPrivateNotes).values({
             patientId: data.patientId,
             doctorId: doctor!.id,
             noteContent: data.noteContent
+        }).returning({ id: doctorPrivateNotes.id });
+        await recordClinicalAuditEvent({
+            actorUserId: session.user.id,
+            actorType: 'doctor',
+            patientId: data.patientId,
+            action: 'create',
+            resourceType: 'DoctorPrivateNote',
+            resourceId: insertedNote.id,
         });
         revalidatePath('/doctor/patient/[id]');
         return { success: true };

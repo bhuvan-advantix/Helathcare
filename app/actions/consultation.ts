@@ -18,6 +18,7 @@ import { ensurePrescriptionsSchema } from "@/db";
 import { eq, and } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { createPreCheckinAndSendEmail, createPostCheckinRecord } from "@/app/actions/checkin";
+import { recordClinicalAuditEvent } from '@/lib/abdm/audit';
 
 /** Compute a future ISO date string from a human-readable follow-up string like "In 3 days", "In 1 week", etc. */
 function computeFollowUpDate(followUp: string): string | null {
@@ -174,6 +175,14 @@ export async function finishConsultation(
             createdBy: 'doctor'
         }).returning({ id: timelineEvents.id });
         if (consultationEvent) {
+            await recordClinicalAuditEvent({
+                actorUserId: session.user.id,
+                actorType: 'doctor',
+                patientId: patient.id,
+                action: 'create',
+                resourceType: 'Consultation',
+                resourceId: consultationEvent.id,
+            });
             await syncAppointmentToAbdm({
                 appointmentId: consultationEvent.id,
                 patientId: patient.id,
@@ -300,6 +309,14 @@ export async function appendPatientClinicalContext(
 
         if (Object.keys(updates).length > 0) {
             await db.update(patients).set(updates).where(eq(patients.id, patientId));
+            await recordClinicalAuditEvent({
+                actorUserId: session.user.id,
+                actorType: 'doctor',
+                patientId,
+                action: 'update',
+                resourceType: 'PatientClinicalContext',
+                resourceId: patientId,
+            });
         }
 
         revalidatePath(`/doctor/patient/${patientId}`);
@@ -338,6 +355,15 @@ export async function savePrescription(
             consultationData,
             cloudinaryUrl,
         }).returning({ id: prescriptions.id });
+
+        await recordClinicalAuditEvent({
+            actorUserId: session.user.id,
+            actorType: 'doctor',
+            patientId,
+            action: 'create',
+            resourceType: 'Prescription',
+            resourceId: inserted.id,
+        });
 
         await syncConsultationToAbdm({
             prescriptionId: inserted.id,
@@ -396,6 +422,15 @@ export async function getPrescriptionsForPatient(
             const aTime = a.prescribedAt ? new Date(a.prescribedAt).getTime() : 0;
             const bTime = b.prescribedAt ? new Date(b.prescribedAt).getTime() : 0;
             return bTime - aTime;
+        });
+
+        await recordClinicalAuditEvent({
+            actorUserId: session.user.id,
+            actorType: session.user.role,
+            patientId,
+            action: 'read',
+            resourceType: 'PrescriptionList',
+            resourceId: patientId,
         });
 
         return { success: true, data: rows };

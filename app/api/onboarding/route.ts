@@ -5,6 +5,7 @@ import { authOptions } from "@/lib/auth";
 import { db } from "@/db";
 import { users, patients, doctors } from "@/db/schema";
 import { eq } from "drizzle-orm";
+import { recordClinicalAuditEvent } from '@/lib/abdm/audit';
 
 export async function POST(req: NextRequest) {
     try {
@@ -51,7 +52,7 @@ export async function POST(req: NextRequest) {
 
         // Create role-specific record
         if (role === "patient") {
-            await db.insert(patients).values({
+            const [patient] = await db.insert(patients).values({
                 userId: user.id,
                 dateOfBirth: formData.dob,
                 gender: formData.gender,
@@ -60,15 +61,30 @@ export async function POST(req: NextRequest) {
                 phoneNumberHash: hashLookupValue(formData.phone),
                 address: formData.address,
                 medicalHistory: formData.medicalHistory,
+            }).returning({ id: patients.id });
+            await recordClinicalAuditEvent({
+                actorUserId: user.id,
+                actorType: 'patient',
+                patientId: patient.id,
+                action: 'create',
+                resourceType: 'PatientProfile',
+                resourceId: patient.id,
             });
         } else if (role === "doctor") {
-            await db.insert(doctors).values({
+            const [doctor] = await db.insert(doctors).values({
                 userId: user.id,
                 specialization: formData.specialization,
                 licenseNumber: formData.licenseNumber || "PENDING",
                 experienceYears: parseInt(formData.experience) || 0,
                 phoneNumber: formData.phone,
                 bio: formData.bio || formData.address,
+            }).returning({ id: doctors.id });
+            await recordClinicalAuditEvent({
+                actorUserId: user.id,
+                actorType: 'doctor',
+                action: 'create',
+                resourceType: 'PractitionerProfile',
+                resourceId: doctor.id,
             });
         }
 
