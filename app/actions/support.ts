@@ -3,6 +3,10 @@
 import { db } from '@/db';
 import { supportTickets } from '@/db/schema';
 import { eq, desc } from 'drizzle-orm';
+import { cookies } from 'next/headers';
+import { getServerSession } from 'next-auth';
+import { authOptions } from '@/lib/auth';
+import { readSignedSession } from '@/lib/security/signed-session';
 
 /**
  * Generate a unique 5-digit ticket number
@@ -73,6 +77,12 @@ export async function createSupportTicket(data: {
  */
 export async function getAllSupportTickets() {
     try {
+        const cookieStore = await cookies();
+        const adminId = readSignedSession(cookieStore.get('admin_session')?.value, 'admin');
+        if (!adminId) {
+            return { success: false, error: 'Unauthorized', tickets: [] };
+        }
+
         const tickets = await db
             .select()
             .from(supportTickets)
@@ -97,11 +107,23 @@ export async function getAllSupportTickets() {
  */
 export async function getTicketByNumber(ticketNumber: string) {
     try {
+        const cookieStore = await cookies();
+        const adminId = readSignedSession(cookieStore.get('admin_session')?.value, 'admin');
+        const session = await getServerSession(authOptions);
+
+        if (!adminId && !session?.user?.id) {
+            return { success: false, error: 'Unauthorized' };
+        }
+
         const [ticket] = await db
             .select()
             .from(supportTickets)
             .where(eq(supportTickets.ticketNumber, ticketNumber))
             .limit(1);
+
+        if (ticket && !adminId && ticket.userId !== session?.user?.id) {
+            return { success: false, error: 'Unauthorized' };
+        }
 
         return {
             success: true,
@@ -124,6 +146,12 @@ export async function updateTicketStatus(
     status: 'open' | 'in_progress' | 'resolved' | 'closed'
 ) {
     try {
+        const cookieStore = await cookies();
+        const adminId = readSignedSession(cookieStore.get('admin_session')?.value, 'admin');
+        if (!adminId) {
+            return { success: false, error: 'Unauthorized' };
+        }
+
         const [ticket] = await db
             .update(supportTickets)
             .set({

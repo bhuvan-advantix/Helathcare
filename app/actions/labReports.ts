@@ -310,7 +310,7 @@ export async function extractAndSaveLabReportByPatientId(data: {
         try {
             const form = new FormData();
             form.append('file', new Blob([new Uint8Array(buffer).buffer as ArrayBuffer], { type: sourceMimeType || 'image/png' }), fileName);
-            const response = await fetch(`${process.env.ML_SERVICE_URL || 'http://127.0.0.1:8000'}/predict-ct`, { method: 'POST', body: form });
+            const response = await fetch(`${process.env.ML_SERVICE_URL || 'http://127.0.0.1:8000'}/predict-ct`, { method: 'POST', headers: { 'X-ML-Service-Key': process.env.ML_SERVICE_KEY || '' }, body: form });
             if (response.ok) routedCtPrediction = await response.json();
         } catch (predictionError) {
             console.warn('[extractAndSaveLabReportByPatientId] CT prediction failed:', predictionError);
@@ -852,7 +852,10 @@ export async function runOncologyDemoPrediction(reportId: string) {
         const mlServiceUrl = process.env.ML_SERVICE_URL || 'http://127.0.0.1:8000';
         const response = await fetch(`${mlServiceUrl}/predict`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+                'Content-Type': 'application/json',
+                'X-ML-Service-Key': process.env.ML_SERVICE_KEY || '',
+            },
             body: JSON.stringify({ features, source_report_id: reportId }),
             cache: 'no-store',
         });
@@ -924,6 +927,7 @@ export async function runCtImagePrediction(file: File) {
         const mlServiceUrl = process.env.ML_SERVICE_URL || 'http://127.0.0.1:8000';
         const response = await fetch(`${mlServiceUrl}/predict-ct`, {
             method: 'POST',
+            headers: { 'X-ML-Service-Key': process.env.ML_SERVICE_KEY || '' },
             body: formData,
             cache: 'no-store',
         });
@@ -1475,7 +1479,7 @@ export async function processReportUploadedByDoctor(
             try {
                 const form = new FormData();
                 form.append('file', new Blob([new Uint8Array(buffer).buffer as ArrayBuffer], { type: sourceMimeType || 'image/png' }), originalFileName);
-                const predictionResponse = await fetch(`${process.env.ML_SERVICE_URL || 'http://127.0.0.1:8000'}/predict-ct`, { method: 'POST', body: form });
+                const predictionResponse = await fetch(`${process.env.ML_SERVICE_URL || 'http://127.0.0.1:8000'}/predict-ct`, { method: 'POST', headers: { 'X-ML-Service-Key': process.env.ML_SERVICE_KEY || '' }, body: form });
                 if (predictionResponse.ok) routedCtPrediction = await predictionResponse.json();
             } catch (predictionError) {
                 console.warn('CT prediction failed during doctor upload:', predictionError);

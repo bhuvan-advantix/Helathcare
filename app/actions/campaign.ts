@@ -182,6 +182,31 @@ export async function registerCampaignPatient(formData: CampaignFormData) {
 
 export async function getCampaignLiveStats() {
     try {
+        const { cookies } = await import('next/headers');
+        const { getServerSession } = await import('next-auth');
+        const { authOptions } = await import('@/lib/auth');
+        const { readSignedSession } = await import('@/lib/security/signed-session');
+
+        const cookieStore = await cookies();
+        const isStaff = readSignedSession(cookieStore.get('staff_session')?.value, 'staff') !== null;
+        const isAdmin = readSignedSession(cookieStore.get('admin_session')?.value, 'admin') !== null;
+        const session = await getServerSession(authOptions);
+        const isDoctor = session?.user?.role === 'doctor';
+
+        if (!isStaff && !isAdmin && !isDoctor) {
+            return {
+                totalToday: 0,
+                maleCount: 0,
+                femaleCount: 0,
+                otherCount: 0,
+                bpCount: 0,
+                diabetesCount: 0,
+                thyroidCount: 0,
+                healthyCount: 0,
+                recentRegistrations: [],
+            };
+        }
+
         const allPatients = await db.select({
             id: patients.id,
             age: patients.age,

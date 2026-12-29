@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { timingSafeEqual } from "node:crypto";
 import { db, ensureCheckinsSchema } from "@/db";
 import { preCheckins, postCheckins, users, timelineEvents } from "@/db/schema";
 import { eq, and, isNull } from "drizzle-orm";
@@ -12,9 +13,16 @@ import { sendPreCheckinEmail, sendPostCheckinEmail } from "@/lib/email";
 // To secure this endpoint, it checks for a secret key in the header.
 
 export async function GET(req: NextRequest) {
-    // Validate the cron secret — prevents unauthorized calls
-    const secret = req.headers.get('x-cron-secret');
-    if (secret !== process.env.CRON_SECRET) {
+    // Validate the cron secret — fail closed if CRON_SECRET is unset
+    const expectedSecret = process.env.CRON_SECRET;
+    const providedSecret = req.headers.get('x-cron-secret') || req.headers.get('authorization')?.replace(/^Bearer\s+/i, '');
+    const isAuthorized =
+        !!expectedSecret &&
+        !!providedSecret &&
+        Buffer.byteLength(expectedSecret) === Buffer.byteLength(providedSecret) &&
+        timingSafeEqual(Buffer.from(expectedSecret), Buffer.from(providedSecret));
+
+    if (!isAuthorized) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 

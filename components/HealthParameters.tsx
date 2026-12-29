@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useMemo } from 'react';
+import { sanitizeHtml } from '@/lib/security/sanitize';
 import {
     BarChart,
     Bar,
@@ -585,7 +586,7 @@ export default function HealthParameters({ history, analyses }: { history: any[]
                                                         <>
                                                             <div
                                                                 className="prose prose-sm max-w-none text-slate-600"
-                                                                dangerouslySetInnerHTML={{ __html: analysis }}
+                                                                dangerouslySetInnerHTML={{ __html: sanitizeHtml(analysis) }}
                                                             />
                                                             <p className="mt-6 text-center text-xs text-slate-400 italic border-t border-slate-100 pt-4">
                                                                 <span className="font-semibold">Disclaimer:</span> This analysis is AI-generated and for informational purposes only. Please consult a qualified healthcare professional for medical advice and treatment.
