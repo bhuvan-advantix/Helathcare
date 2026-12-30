@@ -2,19 +2,21 @@
   "version": "7",
   "dialect": "sqlite",
   "entries": [
-    {
-      "idx": 0,
-      "version": "6",
-      "when": 1770303607108,
-      "tag": "0000_lyrical_outlaw_kid",
-      "breakpoints": true
-    },
-    {
-      "idx": 1,
-      "version": "6",
-      "when": 1773376201863,
-      "tag": "0001_new_blindfold",
-      "breakpoints": true
-    }
+    { "idx": 0, "version": "6", "when": 1798588800000, "tag": "0000_lyrical_outlaw_kid", "breakpoints": true },
+    { "idx": 1, "version": "6", "when": 1798588801000, "tag": "0001_abdm_database_foundation", "breakpoints": true },
+    { "idx": 2, "version": "6", "when": 1798588802000, "tag": "0002_abdm_readiness_completion", "breakpoints": true },
+    { "idx": 3, "version": "6", "when": 1798588803000, "tag": "0003_fhir_r4_generic_resources", "breakpoints": true },
+    { "idx": 4, "version": "6", "when": 1798588804000, "tag": "0004_interoperability_settings", "breakpoints": true },
+    { "idx": 5, "version": "6", "when": 1798588805000, "tag": "0010_core_application_tables", "breakpoints": true },
+    { "idx": 6, "version": "6", "when": 1798588806000, "tag": "0005_database_validation_triggers", "breakpoints": true },
+    { "idx": 7, "version": "6", "when": 1798588807000, "tag": "0006_timestamp_validation_triggers", "breakpoints": true },
+    { "idx": 8, "version": "6", "when": 1798588808000, "tag": "0007_phi_encryption_columns", "breakpoints": true },
+    { "idx": 9, "version": "6", "when": 1798588809000, "tag": "0008_allow_encrypted_dates", "breakpoints": true },
+    { "idx": 10, "version": "6", "when": 1798588810000, "tag": "0009_append_only_audit_history", "breakpoints": true },
+    { "idx": 11, "version": "6", "when": 1798588811000, "tag": "0011_relationship_integrity", "breakpoints": true },
+    { "idx": 12, "version": "6", "when": 1798588812000, "tag": "0012_patient_payload_keys", "breakpoints": true },
+    { "idx": 13, "version": "6", "when": 1798588813000, "tag": "0013_remove_legacy_patient_summaries", "breakpoints": true },
+    { "idx": 14, "version": "6", "when": 1798588814000, "tag": "0014_schema_baseline", "breakpoints": true },
+    { "idx": 15, "version": "6", "when": 1798588815000, "tag": "0015_consent_artifact_link_integrity", "breakpoints": true }
   ]
 }

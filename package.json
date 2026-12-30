@@ -7,6 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "db:migrate": "node scripts/migrate-database.mjs",
+    "db:baseline": "node scripts/baseline-existing-database.mjs",
     "demo:names": "node scripts/update-demo-patient-names.mjs",
     "seed:urology": "node scripts/seed-urology-dataset.mjs"
   },

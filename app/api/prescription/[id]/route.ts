@@ -5,6 +5,7 @@ import { db } from '@/db';
 import { doctors, patients, prescriptions, users } from '@/db/schema';
 import { eq } from 'drizzle-orm';
 import { recordClinicalAuditEvent } from '@/lib/abdm/audit';
+import { canViewPatient } from '@/lib/security/patient-access';
 
 function doctorDisplayName(value: unknown) {
     const name = String(value ?? '').trim();
@@ -217,11 +218,7 @@ export async function GET(
                 return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
             }
         } else if (session.user.role === 'doctor') {
-            const [doctor] = await db.select({ id: doctors.id })
-                .from(doctors)
-                .where(eq(doctors.userId, session.user.id))
-                .limit(1);
-            if (!doctor || rx.doctorId !== doctor.id) {
+            if (!await canViewPatient(session.user.id, 'doctor', rx.patientId)) {
                 return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
             }
         } else {

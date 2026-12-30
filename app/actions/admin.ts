@@ -3,7 +3,8 @@
 import { db } from "@/db";
 import {
     users, patients, doctors, supportTickets, labAccounts,
-    doctorPatientRelations, medications, labReports, timelineEvents, interoperabilitySettings
+    doctorPatientRelations, medications, labReports, timelineEvents, interoperabilitySettings,
+    patientAllergies, patientConditions
 } from "@/db/schema";
 import { eq, desc, and, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
@@ -194,6 +195,12 @@ export async function getAdminStats() {
 
         // Medications
         const patientMeds = allMeds.filter(m => m.patientId === p.id);
+        const [allergies, conditions] = await Promise.all([
+            db.select({ allergen: patientAllergies.allergen }).from(patientAllergies)
+                .where(and(eq(patientAllergies.patientId, p.id), eq(patientAllergies.status, 'active'))),
+            db.select({ conditionName: patientConditions.conditionName }).from(patientConditions)
+                .where(and(eq(patientConditions.patientId, p.id), eq(patientConditions.status, 'active'))),
+        ]);
 
         // Lab Reports
         const patientReports = allLabReports.filter(lr => lr.patientId === p.id);
@@ -210,6 +217,8 @@ export async function getAdminStats() {
 
         return {
             ...p,
+            allergies: allergies.map(row => row.allergen).join(', '),
+            chronicConditions: conditions.map(row => row.conditionName).join(', '),
             userName: u?.name || 'Unknown',
             userEmail: u?.email || '',
             userImage: u?.image || null,

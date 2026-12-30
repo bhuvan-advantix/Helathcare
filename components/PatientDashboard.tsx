@@ -76,7 +76,6 @@ interface HealthCardProps {
         height?: string | null;
         weight?: string | null;
         allergies?: string | null;
-        currentMedications?: string | null;
         chronicConditions?: string | null;
         maritalStatus?: string | null;
         address?: string | null;
@@ -149,21 +148,6 @@ function HealthCard({ user, patient }: HealthCardProps) {
             if (m.status !== 'Stopped' && m.status !== 'Hidden') {
                 uniqueNames.add(m.name);
             }
-        });
-
-        // 3. Add Legacy meds if not already present AND not stopped
-        const legacyMedsString = patient?.currentMedications || "";
-        const legacyList = legacyMedsString.split(',').map(s => s.replace(/[^a-zA-Z0-9 ]/g, '').trim()).filter(Boolean);
-
-        legacyList.forEach(name => {
-            const lowerName = name.toLowerCase();
-            // Don't add if it's known as stopped
-            if (stoppedNames.has(lowerName)) return;
-
-            // Don't add if already in uniqueNames (case-insensitive check best, but uniqueNames check is exact)
-            // Let's check exact for now to match strict logic, or case-insensitive for better dedup
-            const exists = Array.from(uniqueNames).some(u => u.toLowerCase() === lowerName);
-            if (!exists) uniqueNames.add(name);
         });
 
         return Array.from(uniqueNames).join(', ');
@@ -1169,8 +1153,7 @@ const AddMedicationModal = ({ patientId, onClose, initialData }: { patientId: st
         setError("");
 
         try {
-            const isLegacyMedication = String(initialData?.id || '').startsWith('legacy-');
-            const result = initialData && !isLegacyMedication
+            const result = initialData
                 ? await updateMedication(patientId, initialData.id, {
                     ...formData,
                     durationDays: initialData.durationDays ?? null
@@ -1510,25 +1493,9 @@ export default function PatientDashboard({ data }: DashboardProps) {
     });
     const uniqueDbMeds = Array.from(uniqueDbMedsMap.values());
 
-    const legacyMedsList = parseList(patient?.currentMedications);
-
-    // Convert legacy text list to objects, avoiding duplicates with DB meds
-    const formattedLegacyMeds = legacyMedsList
-        .filter(name => !uniqueDbMedsMap.has(name.toLowerCase()))
-        .map((name, i) => ({
-            id: `legacy-${i}`,
-            name: name,
-            dosage: '-',
-            frequency: '-',
-            purpose: 'Self Reported',
-            startDate: '',
-            status: 'Active',
-            addedBy: 'Self' // Ensures Edit button appears
-        }));
-
     // Sort: Active first, then Stopped — Hidden are excluded
     const statusOrder: Record<string, number> = { Active: 0, Stopped: 1 };
-    const displayMedications = [...uniqueDbMeds, ...formattedLegacyMeds]
+    const displayMedications = [...uniqueDbMeds]
         .filter((m: any) => m.status !== 'Hidden')
         .sort((a: any, b: any) => (statusOrder[a.status] ?? 2) - (statusOrder[b.status] ?? 2));
     // Conditions are now from diagnostics, not the plain text field

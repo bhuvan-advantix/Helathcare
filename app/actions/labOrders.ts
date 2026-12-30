@@ -10,6 +10,7 @@ import { revalidatePath } from "next/cache";
 import { syncLabOrderToAbdm } from "@/lib/abdm/sync";
 import { readSignedSession } from "@/lib/security/signed-session";
 import { recordClinicalAuditEvent } from '@/lib/abdm/audit';
+import { getAssignedDoctorId } from '@/lib/security/patient-access';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -54,6 +55,9 @@ export async function addLabOrders(
     const doctorId = await getDoctorId();
     if (!doctorId) return { success: false, error: "Unauthorized" };
     const session = await getServerSession(authOptions);
+    if (!session?.user?.id || !await getAssignedDoctorId(session.user.id, patientId)) {
+        return { success: false, error: "Unauthorized" };
+    }
 
     const filtered = orders.filter(o => o.name.trim() !== "");
     if (filtered.length === 0) return { success: true }; // nothing to save

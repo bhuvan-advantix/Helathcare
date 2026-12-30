@@ -2,8 +2,8 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
-import { users, patients, medications } from "@/db/schema";
-import { eq } from "drizzle-orm";
+import { users, patients, medications, patientConditions } from "@/db/schema";
+import { and, eq } from "drizzle-orm";
 import DiagnosticPage from "@/components/DiagnosticPage";
 import { getDiagnosticsForPatient } from "@/app/actions/diagnostic";
 
@@ -36,9 +36,11 @@ export default async function DiagnosticDetailRoute({ params }: { params: Promis
     if (!patientData) redirect("/dashboard");
 
     // Fetch all diagnostics and active treatment data for this patient
-    const [diagnostics, patientMedications] = await Promise.all([
+    const [diagnostics, patientMedications, conditionRows] = await Promise.all([
         getDiagnosticsForPatient(patientData.id),
         db.select().from(medications).where(eq(medications.patientId, patientData.id)),
+        db.select({ conditionName: patientConditions.conditionName }).from(patientConditions)
+            .where(and(eq(patientConditions.patientId, patientData.id), eq(patientConditions.status, 'active'))),
     ]);
 
     // Verify this diagnostic belongs to this patient (security check)
@@ -62,7 +64,7 @@ export default async function DiagnosticDetailRoute({ params }: { params: Promis
                 bloodGroup: patientData.bloodGroup,
                 height: patientData.height,
                 weight: patientData.weight,
-                chronicConditions: patientData.chronicConditions,
+                chronicConditions: conditionRows.map(row => row.conditionName).join(', '),
             }}
             diagnostics={diagnostics}
             medications={patientMedications.map(m => ({

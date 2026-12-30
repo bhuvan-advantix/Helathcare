@@ -5,7 +5,7 @@ import {
     staffAccounts, patients, users, medications, doctors,
     timelineEvents, patientVitals, patientAllergies, patientConditions, doctorPatientRelations
 } from "@/db/schema";
-import { eq, desc, and, like, sql } from "drizzle-orm";
+import { eq, desc, and, like, sql, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { syncVitalsToAbdm } from "@/lib/abdm/sync";
 import bcrypt from "bcryptjs";
@@ -17,6 +17,7 @@ import { allowSecurityAttempt } from "@/lib/security/rate-limit";
 import { syncAppointmentToAbdm } from "@/lib/abdm/sync";
 import { hashLookupValue } from '@/lib/security/encrypted-fields';
 import { recordClinicalAuditEvent } from '@/lib/abdm/audit';
+import { addStructuredPatientProfile } from '@/lib/patient/structured-profile';
 
 const STAFF_SESSION_COOKIE = "staff_session";
 
@@ -93,7 +94,6 @@ export async function searchPatientByIdOrName(query: string): Promise<{
             bloodGroup: patients.bloodGroup,
             height: patients.height,
             weight: patients.weight,
-            allergies: patients.allergies,
         })
         .from(patients);
 
@@ -113,6 +113,22 @@ export async function searchPatientByIdOrName(query: string): Promise<{
             };
         })
     );
+
+    const patientIds = allPatients.map(patient => patient.id);
+    const [allergyRows, conditionRows] = patientIds.length ? await Promise.all([
+        db.select({ patientId: patientAllergies.patientId, allergen: patientAllergies.allergen }).from(patientAllergies)
+            .where(and(inArray(patientAllergies.patientId, patientIds), eq(patientAllergies.status, 'active'))),
+        db.select({ patientId: patientConditions.patientId, conditionName: patientConditions.conditionName }).from(patientConditions)
+            .where(and(inArray(patientConditions.patientId, patientIds), eq(patientConditions.status, 'active'))),
+    ]) : [[], []];
+    const allergySummary = new Map<string, string[]>();
+    const conditionSummary = new Map<string, string[]>();
+    for (const row of allergyRows) allergySummary.set(row.patientId, [...(allergySummary.get(row.patientId) ?? []), row.allergen]);
+    for (const row of conditionRows) conditionSummary.set(row.patientId, [...(conditionSummary.get(row.patientId) ?? []), row.conditionName]);
+    for (const patient of enriched) {
+        (patient as any).allergies = (allergySummary.get(patient.id) ?? []).join(', ');
+        (patient as any).chronicConditions = (conditionSummary.get(patient.id) ?? []).join(', ');
+    }
 
     const filtered = enriched.filter(
         (p) =>
@@ -207,9 +223,12 @@ export async function registerWalkInPatient(data: {
         city: data.city ?? null,
         emergencyContactName: data.emergencyContactName ?? null,
         emergencyContactPhone: data.emergencyContactPhone ?? null,
-        allergies: data.allergies ?? null,
-        chronicConditions: data.chronicConditions ?? null,
     });
+
+    await addStructuredPatientProfile(patientId, {
+        allergies: data.allergies,
+        conditions: data.chronicConditions,
+    }, 'staff');
 
     await recordClinicalAuditEvent({
         actorUserId: staff.id,
@@ -260,6 +279,13 @@ export async function getPatientForStaff(patientId: string): Promise<{
         .from(medications)
         .where(and(eq(medications.patientId, patientId), eq(medications.status, "Active")));
 
+    const [allergies, conditions] = await Promise.all([
+        db.select({ allergen: patientAllergies.allergen }).from(patientAllergies)
+            .where(and(eq(patientAllergies.patientId, patientId), eq(patientAllergies.status, 'active'))),
+        db.select({ conditionName: patientConditions.conditionName }).from(patientConditions)
+            .where(and(eq(patientConditions.patientId, patientId), eq(patientConditions.status, 'active'))),
+    ]);
+
     const upcoming = await db
         .select()
         .from(timelineEvents)
@@ -281,7 +307,14 @@ export async function getPatientForStaff(patientId: string): Promise<{
 
     return {
         success: true,
-        data: { patient, user, vitals, medications: meds, appointments: upcoming, staffHospital: staff.hospitalName },
+        data: {
+            patient: {
+                ...patient,
+                allergies: allergies.map(row => row.allergen).join(', '),
+                chronicConditions: conditions.map(row => row.conditionName).join(', '),
+            },
+            user, vitals, medications: meds, appointments: upcoming, staffHospital: staff.hospitalName,
+        },
     };
 }
 

@@ -6,6 +6,7 @@ import { db } from "@/db";
 import { users, patients, doctors } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { recordClinicalAuditEvent } from '@/lib/abdm/audit';
+import { addStructuredPatientProfile } from '@/lib/patient/structured-profile';
 
 export async function POST(req: NextRequest) {
     try {
@@ -62,6 +63,11 @@ export async function POST(req: NextRequest) {
                 address: formData.address,
                 medicalHistory: formData.medicalHistory,
             }).returning({ id: patients.id });
+            await addStructuredPatientProfile(patient.id, {
+                allergies: formData.allergies,
+                medications: formData.currentMedications,
+                conditions: formData.chronicConditions,
+            });
             await recordClinicalAuditEvent({
                 actorUserId: user.id,
                 actorType: 'patient',

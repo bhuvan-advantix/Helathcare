@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer, primaryKey, uniqueIndex, index } from 'drizzle-orm/sqlite-core';
+import { sqliteTable, text, integer, primaryKey, uniqueIndex, index, foreignKey } from 'drizzle-orm/sqlite-core';
 import type { AdapterAccount } from 'next-auth/adapters';
 import { v4 as uuidv4 } from 'uuid';
 import { encryptedJson, encryptedText } from '@/lib/security/encrypted-fields';
@@ -34,6 +34,7 @@ export const accounts = sqliteTable('accounts', {
     compoundKey: primaryKey({
         columns: [account.provider, account.providerAccountId],
     }),
+    userIndex: index('accounts_user_id_idx').on(account.userId),
 }));
 
 export const sessions = sqliteTable('sessions', {
@@ -42,7 +43,9 @@ export const sessions = sqliteTable('sessions', {
         .notNull()
         .references(() => users.id, { onDelete: 'cascade' }),
     expires: integer('expires', { mode: 'timestamp_ms' }).notNull(),
-});
+}, (t) => ({
+    userIndex: index('sessions_user_id_idx').on(t.userId),
+}));
 
 export const verificationTokens = sqliteTable('verificationToken', {
     identifier: text('identifier').notNull(),
@@ -75,22 +78,27 @@ export const patients = sqliteTable('patients', {
     guardianName: encryptedText('guardian_name'),
     guardianRelation: text('guardian_relation'),
 
-    // Medical Details
     bloodGroup: encryptedText('blood_group'),
     height: encryptedText('height'),
     weight: encryptedText('weight'),
-    allergies: encryptedText('allergies'),
-    currentMedications: encryptedText('current_medications'),
     pastSurgeries: encryptedText('past_surgeries'),
-    chronicConditions: encryptedText('chronic_conditions'),
     lifestyle: encryptedText('lifestyle'),
     medicalHistory: encryptedText('medical_history'),
 
     createdAt: integer('created_at', { mode: 'timestamp' }).$defaultFn(() => new Date()),
 }, (t) => ({
     userUnique: uniqueIndex('patients_user_id_unique').on(t.userId),
+    patientOwnerUnique: uniqueIndex('patients_id_user_id_unique').on(t.id, t.userId),
     phoneHashIndex: index('patients_phone_hash_idx').on(t.phoneNumberHash),
 }));
+
+// Wrapped per-patient data keys let account deletion erase access to retained
+// FHIR/ABDM payloads without deleting immutable resource/history rows.
+export const patientPayloadKeys = sqliteTable('patient_payload_keys', {
+    patientId: text('patient_id').primaryKey().references(() => patients.id, { onDelete: 'cascade' }),
+    wrappedKey: text('wrapped_key').notNull(),
+    createdAt: integer('created_at', { mode: 'timestamp' }).$defaultFn(() => new Date()).notNull(),
+});
 
 export const doctors = sqliteTable('doctors', {
     id: text('id').primaryKey().$defaultFn(() => uuidv4()),
@@ -130,16 +138,18 @@ export const doctors = sqliteTable('doctors', {
 export const medications = sqliteTable('medications', {
     id: text('id').primaryKey().$defaultFn(() => uuidv4()),
     patientId: text('patient_id').notNull().references(() => patients.id, { onDelete: 'cascade' }),
-    name: text('name').notNull(),
-    dosage: text('dosage'), // e.g. "500mg"
-    purpose: text('purpose'), // Reason for taking
+    name: encryptedText('name').notNull(),
+    dosage: encryptedText('dosage'), // e.g. "500mg"
+    purpose: encryptedText('purpose'), // Reason for taking
     startDate: text('start_date'), // YYYY-MM-DD
-    frequency: text('frequency'), // e.g., "Daily", "Twice a day"
+    frequency: encryptedText('frequency'), // e.g., "Daily", "Twice a day"
     durationDays: integer('duration_days'), // Number of days to take the medication (null = indefinite)
     status: text('status').default('Active'), // Active, Discontinued
     addedBy: text('added_by').default('Self'), // "Self" or "Dr. Name"
     createdAt: integer('created_at', { mode: 'timestamp' }).$defaultFn(() => new Date()),
-});
+}, (t) => ({
+    patientStatusIndex: index('medications_patient_status_idx').on(t.patientId, t.status),
+}));
 
 // Lab Reports Table
 export const labReports = sqliteTable('lab_reports', {
@@ -166,7 +176,9 @@ export const labReports = sqliteTable('lab_reports', {
 
     // Timestamps
     uploadedAt: integer('uploaded_at', { mode: 'timestamp' }).$defaultFn(() => new Date()),
-});
+}, (t) => ({
+    patientDateIndex: index('lab_reports_patient_uploaded_idx').on(t.patientId, t.uploadedAt),
+}));
 
 // Separate, auditable output from the local early-detection model.
 export const aiTestResults = sqliteTable('ai_test_results', {
@@ -185,19 +197,20 @@ export const aiTestResults = sqliteTable('ai_test_results', {
 // Archive Table for Deleted Accounts
 export const deletedAccounts = sqliteTable('deleted_accounts', {
     id: text('id').primaryKey().$defaultFn(() => uuidv4()),
-    originalUserId: text('original_user_id'), // Keep reference but no foreign key constraint as user will be deleted
-    name: text('name'),
-    email: text('email'),
+    originalUserId: encryptedText('original_user_id'),
+    name: encryptedText('name'),
+    email: encryptedText('email'),
     role: text('role'),
-    customId: text('custom_id'),
+    customId: encryptedText('custom_id'),
     reason: text('reason'), // Optional reason for deletion
     deletedAt: integer('deleted_at', { mode: 'timestamp' }).$defaultFn(() => new Date()),
 
     // Backup of key profile data (JSON stringified for simplicity or specific columns)
-    profileSnapshot: text('profile_snapshot', { mode: 'json' }), // Stores the entire patient/doctor record as JSON
+    profileSnapshot: encryptedJson('profile_snapshot'),
 });
 
-// Health Parameters Table - Stores key health metrics from lab reports
+// Lab-derived measurements linked to uploaded reports. These are distinct from
+// patient_vitals, which records point-in-time measurements captured by staff.
 export const healthParameters = sqliteTable('health_parameters', {
     id: text('id').primaryKey().$defaultFn(() => uuidv4()),
     patientId: text('patient_id').notNull().references(() => patients.id, { onDelete: 'cascade' }),
@@ -215,7 +228,9 @@ export const healthParameters = sqliteTable('health_parameters', {
 
     // Timestamps
     createdAt: integer('created_at', { mode: 'timestamp' }).$defaultFn(() => new Date()),
-});
+}, (t) => ({
+    patientDateIndex: index('health_parameters_patient_test_date_idx').on(t.patientId, t.testDate),
+}));
 
 // Support Tickets Table
 export const supportTickets = sqliteTable('support_tickets', {
@@ -261,7 +276,11 @@ export const timelineEvents = sqliteTable('timeline_events', {
     createdBy: text('created_by').default('patient'), // 'patient' | 'doctor' | 'system'
 
     createdAt: integer('created_at', { mode: 'timestamp' }).$defaultFn(() => new Date()),
-});
+}, (t) => ({
+    userDateIndex: index('timeline_events_user_date_idx').on(t.userId, t.eventDate),
+    doctorDateIndex: index('timeline_events_doctor_date_idx').on(t.doctorId, t.eventDate),
+    appointmentOwnerUnique: uniqueIndex('timeline_events_id_user_id_unique').on(t.id, t.userId),
+}));
 
 // Doctor-Patient Relationship (Clinic Management)
 export const doctorPatientRelations = sqliteTable('doctor_patient_relations', {
@@ -281,7 +300,9 @@ export const doctorPrivateNotes = sqliteTable('doctor_private_notes', {
     noteContent: text('note_content').notNull(),
     createdAt: integer('created_at', { mode: 'timestamp' }).$defaultFn(() => new Date()),
     updatedAt: integer('updated_at', { mode: 'timestamp' }).$defaultFn(() => new Date()),
-});
+}, (t) => ({
+    patientIndex: index('doctor_private_notes_patient_idx').on(t.patientId, t.createdAt),
+}));
 
 // Structured Allergies (To support Stop/Resume/Hide)
 export const patientAllergies = sqliteTable('patient_allergies', {
@@ -294,7 +315,9 @@ export const patientAllergies = sqliteTable('patient_allergies', {
     addedBy: text('added_by').default('patient'), // 'patient' or 'doctor_id'
     doctorId: text('doctor_id').references(() => doctors.id, { onDelete: 'set null' }), // If added by doctor
     createdAt: integer('created_at', { mode: 'timestamp' }).$defaultFn(() => new Date()),
-});
+}, (t) => ({
+    patientStatusIndex: index('patient_allergies_patient_status_idx').on(t.patientId, t.status),
+}));
 
 // Structured Chronic Conditions (To support Stop/Resume/Hide)
 export const patientConditions = sqliteTable('patient_conditions', {
@@ -306,7 +329,9 @@ export const patientConditions = sqliteTable('patient_conditions', {
     addedBy: text('added_by').default('patient'),
     doctorId: text('doctor_id').references(() => doctors.id, { onDelete: 'set null' }),
     createdAt: integer('created_at', { mode: 'timestamp' }).$defaultFn(() => new Date()),
-});
+}, (t) => ({
+    patientStatusIndex: index('patient_conditions_patient_status_idx').on(t.patientId, t.status),
+}));
 
 // Patient Diagnostics — Doctor-created condition pathway & mind map
 export const patientDiagnostics = sqliteTable('patient_diagnostics', {
@@ -369,7 +394,9 @@ export const patientVitals = sqliteTable('patient_vitals', {
     recordedBy: text('recorded_by'),           // Staff name
     notes: text('notes'),                      // Any additional notes
     recordedAt: integer('recorded_at', { mode: 'timestamp' }).$defaultFn(() => new Date()),
-});
+}, (t) => ({
+    patientRecordedIndex: index('patient_vitals_patient_recorded_idx').on(t.patientId, t.recordedAt),
+}));
 
 // Lab Orders — Doctor-ordered tests/injections (STAFF + LAB only, never shown to patient)
 export const labOrders = sqliteTable('lab_orders', {
@@ -389,7 +416,9 @@ export const labOrders = sqliteTable('lab_orders', {
 
     orderedAt: integer('ordered_at', { mode: 'timestamp' }).$defaultFn(() => new Date()),
     orderedDate: text('ordered_date'),          // YYYY-MM-DD for easy filtering
-});
+}, (t) => ({
+    patientOrderedIndex: index('lab_orders_patient_ordered_idx').on(t.patientId, t.orderedAt),
+}));
 
 // Prescriptions Table — Generated when doctor clicks "Save & Print"
 export const prescriptions = sqliteTable('prescriptions', {
@@ -404,14 +433,16 @@ export const prescriptions = sqliteTable('prescriptions', {
     cloudinaryUrl: text('cloudinary_url').notNull(),
 
     prescribedAt: integer('prescribed_at', { mode: 'timestamp' }).$defaultFn(() => new Date()),
-});
+}, (t) => ({
+    patientPrescribedIndex: index('prescriptions_patient_prescribed_idx').on(t.patientId, t.prescribedAt),
+}));
 
 // Pre-Check-In Table — sent to patient 24 hrs before appointment (staff-booked or doctor follow-up only)
 export const preCheckins = sqliteTable('pre_checkins', {
     id: text('id').primaryKey().$defaultFn(() => uuidv4()),
-    appointmentId: text('appointment_id').notNull(), // timelineEvents.id
-    patientId: text('patient_id').notNull().references(() => patients.id, { onDelete: 'cascade' }),
-    patientUserId: text('patient_user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    appointmentId: text('appointment_id').notNull(),
+    patientId: text('patient_id').notNull(),
+    patientUserId: text('patient_user_id').notNull(),
 
     // Secure token sent in email link — one-time use
     token: text('token').notNull().unique(),
@@ -425,14 +456,27 @@ export const preCheckins = sqliteTable('pre_checkins', {
     answers: text('answers', { mode: 'json' }).$type<Record<string, any>>(),
 
     createdAt: integer('created_at', { mode: 'timestamp' }).$defaultFn(() => new Date()),
-});
+}, (t) => ({
+    appointmentUnique: uniqueIndex('pre_checkins_appointment_unique').on(t.appointmentId),
+    patientIndex: index('pre_checkins_patient_idx').on(t.patientId, t.patientUserId),
+    patientOwnerForeignKey: foreignKey({
+        name: 'pre_checkins_patient_owner_fk',
+        columns: [t.patientId, t.patientUserId],
+        foreignColumns: [patients.id, patients.userId],
+    }).onDelete('cascade'),
+    appointmentOwnerForeignKey: foreignKey({
+        name: 'pre_checkins_appointment_owner_fk',
+        columns: [t.appointmentId, t.patientUserId],
+        foreignColumns: [timelineEvents.id, timelineEvents.userId],
+    }).onDelete('cascade'),
+}));
 
 // Post-Check-In Table — sent to patient 2-3 days after completed appointment
 export const postCheckins = sqliteTable('post_checkins', {
     id: text('id').primaryKey().$defaultFn(() => uuidv4()),
-    appointmentId: text('appointment_id').notNull(), // timelineEvents.id
-    patientId: text('patient_id').notNull().references(() => patients.id, { onDelete: 'cascade' }),
-    patientUserId: text('patient_user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    appointmentId: text('appointment_id').notNull(),
+    patientId: text('patient_id').notNull(),
+    patientUserId: text('patient_user_id').notNull(),
 
     // Secure token sent in email link — one-time use
     token: text('token').notNull().unique(),
@@ -449,7 +493,20 @@ export const postCheckins = sqliteTable('post_checkins', {
     emailSentAt: integer('email_sent_at', { mode: 'timestamp' }),
 
     createdAt: integer('created_at', { mode: 'timestamp' }).$defaultFn(() => new Date()),
-});
+}, (t) => ({
+    appointmentUnique: uniqueIndex('post_checkins_appointment_unique').on(t.appointmentId),
+    patientIndex: index('post_checkins_patient_idx').on(t.patientId, t.patientUserId),
+    patientOwnerForeignKey: foreignKey({
+        name: 'post_checkins_patient_owner_fk',
+        columns: [t.patientId, t.patientUserId],
+        foreignColumns: [patients.id, patients.userId],
+    }).onDelete('cascade'),
+    appointmentOwnerForeignKey: foreignKey({
+        name: 'post_checkins_appointment_owner_fk',
+        columns: [t.appointmentId, t.patientUserId],
+        foreignColumns: [timelineEvents.id, timelineEvents.userId],
+    }).onDelete('cascade'),
+}));
 
 // Diabetes Records Table — Dynamic database storage for Diabetes metrics
 export const diabetesRecords = sqliteTable('diabetes_records', {
@@ -714,7 +771,8 @@ export const abdmClinicalResources = sqliteTable('abdm_clinical_resources', {
     resourceStatus: text('resource_status').notNull().default('active'),
     sourceTable: text('source_table'),
     sourceRecordId: text('source_record_id'),
-    payloadJson: text('payload_json', { mode: 'json' }).notNull(),
+    // Ciphertext is protected with a patient-specific key when patient-linked.
+    payloadJson: text('payload_json').notNull(),
     payloadHash: text('payload_hash').notNull(),
     effectiveAt: integer('effective_at', { mode: 'timestamp' }),
     lastUpdated: integer('last_updated', { mode: 'timestamp' }).notNull(),
@@ -764,6 +822,11 @@ export const abdmIdentifierVerifications = sqliteTable('abdm_identifier_verifica
 }, (t) => ({
     identifierIndex: index('abdm_identifier_verifications_identifier_idx').on(t.identifierId, t.createdAt),
     statusIndex: index('abdm_identifier_verifications_status_idx').on(t.verificationStatus),
+    supersedesForeignKey: foreignKey({
+        name: 'abdm_identifier_verifications_supersedes_fk',
+        columns: [t.supersedesId],
+        foreignColumns: [t.id],
+    }).onDelete('set null'),
 }));
 
 export const abdmDocumentVersions = sqliteTable('abdm_document_versions', {
@@ -793,7 +856,8 @@ export const fhirResourceRecords = sqliteTable('fhir_resource_records', {
     sourceTable: text('source_table'),
     sourceRecordId: text('source_record_id'),
     patientId: text('patient_id').references(() => patients.id, { onDelete: 'set null' }),
-    payloadJson: text('payload_json', { mode: 'json' }).notNull(),
+    // FHIR-facing representation; patient-linked payloads use a patient key.
+    payloadJson: text('payload_json').notNull(),
     payloadHash: text('payload_hash').notNull(),
     lastUpdated: integer('last_updated', { mode: 'timestamp' }).notNull(),
     createdAt: integer('created_at', { mode: 'timestamp' }).notNull(),
@@ -811,7 +875,7 @@ export const fhirResourceHistory = sqliteTable('fhir_resource_history', {
     resourceType: text('resource_type').notNull(),
     resourceId: text('resource_id').notNull(),
     versionId: text('version_id').notNull(),
-    payloadJson: text('payload_json', { mode: 'json' }).notNull(),
+    payloadJson: text('payload_json').notNull(),
     payloadHash: text('payload_hash').notNull(),
     changedBy: text('changed_by'),
     changeReason: text('change_reason'),

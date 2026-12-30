@@ -1,7 +1,7 @@
 'use server';
 
 import { db, ensureAiTestResultsSchema } from '@/db';
-import { labReports, patients, healthParameters, doctors, doctorPatientRelations, timelineEvents, aiTestResults } from '@/db/schema';
+import { labReports, patients, healthParameters, doctors, doctorPatientRelations, timelineEvents, aiTestResults, labAccounts } from '@/db/schema';
 import { syncLabReportToAbdm } from '@/lib/abdm/sync';
 import { eq, and } from 'drizzle-orm';
 import { getServerSession } from 'next-auth';
@@ -14,6 +14,9 @@ import { generateGeminiText } from '@/lib/gemini';
 import { createHash } from 'crypto';
 import type { DocumentRoute } from './documentRouter';
 import { recordClinicalAuditEvent } from '@/lib/abdm/audit';
+import { canAccessPatient, canViewPatient } from '@/lib/security/patient-access';
+import { cookies } from 'next/headers';
+import { readSignedSession } from '@/lib/security/signed-session';
 
 // Ensure Cloudinary is configured
 cloudinary.config({
@@ -280,6 +283,15 @@ export async function extractAndSaveLabReportByPatientId(data: {
 }): Promise<{ success: boolean; reportId?: string; error?: string }> {
     const { patientId, cloudinaryUrl, fileName, fileSize, labNameOverride, documentRoute, sourceMimeType } = data;
 
+    const cookieStore = await cookies();
+    const isAdmin = Boolean(readSignedSession(cookieStore.get('admin_session')?.value, 'admin'));
+    const labId = readSignedSession(cookieStore.get('lab_session')?.value, 'lab');
+    const [activeLab] = labId
+        ? await db.select({ id: labAccounts.id }).from(labAccounts)
+            .where(and(eq(labAccounts.id, labId), eq(labAccounts.isActive, true))).limit(1)
+        : [];
+    if (!isAdmin && !activeLab) return { success: false, error: 'Unauthorized' };
+
     console.log('[extractAndSaveLabReportByPatientId] Starting for patientId:', patientId);
 
     // 1. Verify patient exists
@@ -403,6 +415,11 @@ export async function extractAndSaveLabReportByPatientId(data: {
 // --- NEW: Process Report Uploaded Client-Side (Bypasses Vercel Size Limit) ---
 export async function processUploadedReport(cloudinaryUrl: string, userId: string, originalFileName: string, fileSize: number) {
     console.log('Processing pre-uploaded report:', cloudinaryUrl);
+
+    const session = await getServerSession(authOptions);
+    if (!session?.user?.id || session.user.role !== 'patient' || session.user.id !== userId) {
+        return { success: false, error: 'Unauthorized' };
+    }
 
     try {
         // Extract public_id from the URL to generate an authenticated download link
@@ -650,6 +667,10 @@ export async function uploadLabReport(formData: FormData, userId: string) {
 
 export async function getLabReports(userId: string) {
     try {
+        const session = await getServerSession(authOptions);
+        if (!session?.user?.id || session.user.role !== 'patient' || session.user.id !== userId) {
+            return { success: false, error: 'Unauthorized' };
+        }
         const patient = await db.query.patients.findFirst({
             where: eq(patients.userId, userId),
         });
@@ -663,8 +684,7 @@ export async function getLabReports(userId: string) {
             orderBy: (labReports, { desc }) => [desc(labReports.uploadedAt)],
         });
 
-        const session = await getServerSession(authOptions);
-        if (session?.user) await recordClinicalAuditEvent({
+        await recordClinicalAuditEvent({
             actorUserId: session.user.id,
             actorType: session.user.role,
             patientId: patient.id,
@@ -736,32 +756,8 @@ export async function getLabReport(reportId: string) {
             return { success: false, error: 'Report not found' };
         }
 
-        const [owner] = await db.select({ userId: patients.userId })
-            .from(patients)
-            .where(eq(patients.id, report.patientId))
-            .limit(1);
-
-        if (!owner || owner.userId !== session.user.id) {
-            let hasDoctorAccess = false;
-            if (session.user.role === 'doctor') {
-                const { doctors, doctorPatientRelations } = await import('@/db/schema');
-                const { and } = await import('drizzle-orm');
-                const [doc] = await db.select({ id: doctors.id }).from(doctors).where(eq(doctors.userId, session.user.id)).limit(1);
-                if (doc) {
-                    const [rel] = await db
-                        .select({ id: doctorPatientRelations.id })
-                        .from(doctorPatientRelations)
-                        .where(and(
-                            eq(doctorPatientRelations.doctorId, doc.id),
-                            eq(doctorPatientRelations.patientId, report.patientId)
-                        ))
-                        .limit(1);
-                    hasDoctorAccess = !!rel;
-                }
-            }
-            if (!hasDoctorAccess) {
-                return { success: false, error: 'You do not have access to this report' };
-            }
+        if (!await canViewPatient(session.user.id, session.user.role, report.patientId)) {
+            return { success: false, error: 'You do not have access to this report' };
         }
 
         await recordClinicalAuditEvent({
@@ -915,6 +911,10 @@ export async function runOncologyDemoPrediction(reportId: string) {
 /** Run the local CT image classifier. The image is sent only to ML_SERVICE_URL. */
 export async function runCtImagePrediction(file: File) {
     try {
+        const session = await getServerSession(authOptions);
+        if (!session?.user?.id || !['patient', 'doctor'].includes(session.user.role)) {
+            return { success: false, error: 'Unauthorized' };
+        }
         if (!file || !['image/jpeg', 'image/png'].includes(file.type)) {
             return { success: false, error: 'Please select a JPG or PNG CT image.' };
         }
@@ -946,6 +946,9 @@ export async function getReportPdf(reportId: string) {
         if (!reportId) {
             return { success: false, error: 'Report ID is required' };
         }
+
+        const authorizedReport = await getLabReport(reportId);
+        if (!authorizedReport.success) return { success: false, error: authorizedReport.error || 'Unauthorized' };
 
         const [report] = await db.select({
             cloudinaryUrl: labReports.cloudinaryUrl,
@@ -1059,6 +1062,10 @@ export async function analyzeTestResult(
 
 export async function getLatestHealthParameters(userId: string) {
     try {
+        const session = await getServerSession(authOptions);
+        if (!session?.user?.id || session.user.role !== 'patient' || session.user.id !== userId) {
+            return { success: false, error: 'Unauthorized' };
+        }
         const patient = await db.query.patients.findFirst({
             where: eq(patients.userId, userId),
         });
@@ -1082,8 +1089,7 @@ export async function getLatestHealthParameters(userId: string) {
             }
         }
 
-        const session = await getServerSession(authOptions);
-        if (session?.user) await recordClinicalAuditEvent({
+        await recordClinicalAuditEvent({
             actorUserId: session.user.id,
             actorType: session.user.role,
             patientId: patient.id,
@@ -1101,12 +1107,17 @@ export async function getLatestHealthParameters(userId: string) {
 
 export async function getHealthHistory(userId: string) {
     try {
+        const session = await getServerSession(authOptions);
+        if (!session?.user?.id) return { success: false, error: 'Unauthorized' };
         const patient = await db.query.patients.findFirst({
             where: eq(patients.userId, userId),
         });
 
         if (!patient) {
             return { success: false, error: 'Patient profile not found' };
+        }
+        if (!await canViewPatient(session.user.id, session.user.role, patient.id)) {
+            return { success: false, error: 'Unauthorized' };
         }
 
         // Fetch saved health parameters for this patient, sorted by date.
@@ -1198,8 +1209,7 @@ export async function getHealthHistory(userId: string) {
             if (r.analysis) analyses[r.id] = r.analysis;
         });
 
-        const session = await getServerSession(authOptions);
-        if (session?.user) await recordClinicalAuditEvent({
+        await recordClinicalAuditEvent({
             actorUserId: session.user.id,
             actorType: session.user.role,
             patientId: patient.id,
@@ -1219,14 +1229,12 @@ export async function generateLabAnalysis(labReportId: string) {
     try {
         console.log('[generateLabAnalysis] Starting analysis for report:', labReportId);
 
-        // 1. Fetch Report
-        // Using db.select to avoid relation crashes if schema is not updated
-        const [report] = await db.select().from(labReports).where(eq(labReports.id, labReportId)).limit(1);
-
-        if (!report) {
-            console.error('[generateLabAnalysis] Report not found:', labReportId);
-            return { success: false, error: "Report not found" };
+        // Authorization is checked before reading or generating from report data.
+        const authorizedReport = await getLabReport(labReportId);
+        if (!authorizedReport.success || !authorizedReport.report) {
+            return { success: false, error: authorizedReport.error || 'Unauthorized' };
         }
+        const report = authorizedReport.report;
 
         console.log('[generateLabAnalysis] Report found, checking existing analysis');
 

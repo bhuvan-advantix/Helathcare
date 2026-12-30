@@ -80,3 +80,58 @@ export function validateFhirR4Result(result: InteroperabilityResult): FhirValida
 
     return { valid: issues.length === 0, issues };
 }
+
+export function validateFhirR4Resource(payload: unknown): FhirValidationResult {
+    const issues: FhirValidationIssue[] = [];
+    if (!isRecord(payload) || typeof payload.resourceType !== 'string' || !payload.resourceType.trim()) {
+        return { valid: false, issues: [{ path: 'resourceType', message: 'FHIR resourceType is required.' }] };
+    }
+    const r = payload as FhirResource;
+    if (!r.id || typeof r.id !== 'string' || /\s/.test(r.id)) {
+        issues.push({ path: 'id', message: 'FHIR resource id must be a non-empty string without whitespace.' });
+    }
+
+    switch (r.resourceType) {
+        case 'Patient':
+            if (!Array.isArray(r.name) || r.name.length === 0) issues.push({ path: 'name', message: 'Patient.name is required.' });
+            break;
+        case 'Practitioner':
+            if (!Array.isArray(r.name) || r.name.length === 0) issues.push({ path: 'name', message: 'Practitioner.name is required.' });
+            break;
+        case 'DiagnosticReport':
+            if (typeof r.status !== 'string') issues.push({ path: 'status', message: 'DiagnosticReport.status is required.' });
+            if (!isRecord(r.code)) issues.push({ path: 'code', message: 'DiagnosticReport.code is required.' });
+            if (!isRecord(r.subject) || typeof r.subject.reference !== 'string') issues.push({ path: 'subject.reference', message: 'DiagnosticReport.subject.reference is required.' });
+            break;
+        case 'Observation':
+            if (typeof r.status !== 'string') issues.push({ path: 'status', message: 'Observation.status is required.' });
+            if (!isRecord(r.code)) issues.push({ path: 'code', message: 'Observation.code is required.' });
+            if (!isRecord(r.subject) || typeof r.subject.reference !== 'string') issues.push({ path: 'subject.reference', message: 'Observation.subject.reference is required.' });
+            break;
+        case 'MedicationRequest':
+            if (typeof r.status !== 'string') issues.push({ path: 'status', message: 'MedicationRequest.status is required.' });
+            if (typeof r.intent !== 'string') issues.push({ path: 'intent', message: 'MedicationRequest.intent is required.' });
+            if (!isRecord(r.subject) || typeof r.subject.reference !== 'string') issues.push({ path: 'subject.reference', message: 'MedicationRequest.subject.reference is required.' });
+            break;
+        case 'Encounter':
+            if (typeof r.status !== 'string') issues.push({ path: 'status', message: 'Encounter.status is required.' });
+            if (!isRecord(r.class)) issues.push({ path: 'class', message: 'Encounter.class is required.' });
+            if (!isRecord(r.subject) || typeof r.subject.reference !== 'string') issues.push({ path: 'subject.reference', message: 'Encounter.subject.reference is required.' });
+            break;
+        case 'AllergyIntolerance':
+            if (!isRecord(r.code)) issues.push({ path: 'code', message: 'AllergyIntolerance.code is required.' });
+            if (!isRecord(r.patient) || typeof r.patient.reference !== 'string') issues.push({ path: 'patient.reference', message: 'AllergyIntolerance.patient.reference is required.' });
+            break;
+        case 'Condition':
+            if (!isRecord(r.code)) issues.push({ path: 'code', message: 'Condition.code is required.' });
+            if (!isRecord(r.subject) || typeof r.subject.reference !== 'string') issues.push({ path: 'subject.reference', message: 'Condition.subject.reference is required.' });
+            break;
+        case 'ServiceRequest':
+            if (typeof r.status !== 'string') issues.push({ path: 'status', message: 'ServiceRequest.status is required.' });
+            if (typeof r.intent !== 'string') issues.push({ path: 'intent', message: 'ServiceRequest.intent is required.' });
+            if (!isRecord(r.subject) || typeof r.subject.reference !== 'string') issues.push({ path: 'subject.reference', message: 'ServiceRequest.subject.reference is required.' });
+            break;
+    }
+
+    return { valid: issues.length === 0, issues };
+}

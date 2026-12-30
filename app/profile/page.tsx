@@ -2,8 +2,8 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
-import { users, patients, doctors } from "@/db/schema";
-import { eq } from "drizzle-orm";
+import { users, patients, doctors, patientAllergies, patientConditions, medications } from "@/db/schema";
+import { and, eq } from "drizzle-orm";
 import ProfileView from '@/components/ProfileView';
 import DoctorProfileView from '@/components/DoctorProfileView';
 import DashboardNavbar from '@/components/DashboardNavbar';
@@ -29,11 +29,27 @@ export default async function ProfilePage() {
 
     // Fetch profile data based on role
     let patientData = null;
+    let allergyNames: string[] = [];
+    let conditionNames: string[] = [];
+    let medicationNames: string[] = [];
     let doctorData = null;
 
     if (userData.role === 'patient') {
         const [patient] = await db.select().from(patients).where(eq(patients.userId, userId)).limit(1);
         patientData = patient;
+        if (patient) {
+            const [allergies, conditions, currentMeds] = await Promise.all([
+                db.select({ allergen: patientAllergies.allergen }).from(patientAllergies)
+                    .where(and(eq(patientAllergies.patientId, patient.id), eq(patientAllergies.status, 'active'))),
+                db.select({ conditionName: patientConditions.conditionName }).from(patientConditions)
+                    .where(and(eq(patientConditions.patientId, patient.id), eq(patientConditions.status, 'active'))),
+                db.select({ name: medications.name }).from(medications)
+                    .where(and(eq(medications.patientId, patient.id), eq(medications.status, 'Active'))),
+            ]);
+            allergyNames = allergies.map(row => row.allergen);
+            conditionNames = conditions.map(row => row.conditionName);
+            medicationNames = currentMeds.map(row => row.name);
+        }
     } else if (userData.role === 'doctor') {
         const [doctor] = await db.select().from(doctors).where(eq(doctors.userId, userId)).limit(1);
         doctorData = doctor;
@@ -61,6 +77,9 @@ export default async function ProfilePage() {
 
     const patient = patientData ? {
         ...patientData,
+        allergies: allergyNames.join(', '),
+        chronicConditions: conditionNames.join(', '),
+        currentMedications: medicationNames.join(', '),
         createdAt: patientData.createdAt?.toISOString() || null
     } : null;
 

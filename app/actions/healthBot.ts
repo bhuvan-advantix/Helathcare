@@ -1,12 +1,13 @@
 'use server';
 
 import { db } from '@/db';
-import { labReports, patients, users, doctors, doctorPatientRelations } from '@/db/schema';
+import { labReports, patients, users, patientAllergies, patientConditions } from '@/db/schema';
 import { eq, desc, and } from 'drizzle-orm';
 import { generateGeminiText } from '@/lib/gemini';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { recordClinicalAuditEvent } from '@/lib/abdm/audit';
+import { canViewPatient } from '@/lib/security/patient-access';
 
 export async function getPatientContext(userId: string) {
 
@@ -14,21 +15,6 @@ export async function getPatientContext(userId: string) {
         const session = await getServerSession(authOptions);
         if (!session?.user?.id) {
             return { context: "Unauthorized." };
-        }
-        if (session.user.id !== userId) {
-            let allowed = false;
-            if (session.user.role === 'doctor') {
-                const [doc] = await db.select({ id: doctors.id }).from(doctors).where(eq(doctors.userId, session.user.id)).limit(1);
-                const [pat] = await db.select({ id: patients.id }).from(patients).where(eq(patients.userId, userId)).limit(1);
-                if (doc && pat) {
-                    const [rel] = await db.select({ id: doctorPatientRelations.id })
-                        .from(doctorPatientRelations)
-                        .where(and(eq(doctorPatientRelations.doctorId, doc.id), eq(doctorPatientRelations.patientId, pat.id)))
-                        .limit(1);
-                    allowed = !!rel;
-                }
-            }
-            if (!allowed) return { context: "Unauthorized." };
         }
         // Fetch patient and user data using explicit join
         const result = await db.select({
@@ -43,6 +29,7 @@ export async function getPatientContext(userId: string) {
         if (result.length === 0) return { context: "No patient profile found." };
 
         const { patient, user } = result[0];
+        if (!await canViewPatient(session.user.id, session.user.role, patient.id)) return { context: "Unauthorized." };
 
         // Fetch reports using standard select
         const reports = await db.select()
@@ -50,6 +37,12 @@ export async function getPatientContext(userId: string) {
             .where(eq(labReports.patientId, patient.id))
             .orderBy(desc(labReports.uploadedAt))
             .limit(3);
+        const [allergies, conditions] = await Promise.all([
+            db.select({ allergen: patientAllergies.allergen }).from(patientAllergies)
+                .where(and(eq(patientAllergies.patientId, patient.id), eq(patientAllergies.status, 'active'))),
+            db.select({ conditionName: patientConditions.conditionName }).from(patientConditions)
+                .where(and(eq(patientConditions.patientId, patient.id), eq(patientConditions.status, 'active'))),
+        ]);
 
         if (session?.user) await recordClinicalAuditEvent({
             actorUserId: session.user.id,
@@ -66,8 +59,8 @@ export async function getPatientContext(userId: string) {
         - Age: ${patient.age}
         - Gender: ${patient.gender}
         - Blood Group: ${patient.bloodGroup}
-        - Chronic Conditions: ${patient.chronicConditions}
-        - Allergies: ${patient.allergies}
+        - Chronic Conditions: ${conditions.map(row => row.conditionName).join(', ') || 'None recorded'}
+        - Allergies: ${allergies.map(row => row.allergen).join(', ') || 'None recorded'}
 
         RECENT LAB REPORTS:
         ${reports.map(r => {

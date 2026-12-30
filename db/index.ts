@@ -74,6 +74,8 @@ export async function ensureLabReportsSchema() {
         }
     }
 
+    await client.execute(`CREATE INDEX IF NOT EXISTS lab_reports_patient_uploaded_idx ON lab_reports(patient_id, uploaded_at)`);
+
     labReportsSchemaEnsured = true;
 }
 
@@ -115,6 +117,8 @@ export async function ensureMedicationsSchema() {
         );
     }
 
+    await client.execute(`CREATE INDEX IF NOT EXISTS medications_patient_status_idx ON medications(patient_id, status)`);
+
     medicationsSchemaEnsured = true;
 }
 
@@ -151,6 +155,11 @@ let checkinsSchemaEnsured = false;
 export async function ensureCheckinsSchema() {
     if (checkinsSchemaEnsured) return;
 
+    // Composite parent keys let the database enforce that both IDs belong to
+    // the same patient/appointment, including on a clean runtime-created DB.
+    await client.execute(`CREATE UNIQUE INDEX IF NOT EXISTS patients_id_user_id_unique ON patients(id, user_id)`);
+    await client.execute(`CREATE UNIQUE INDEX IF NOT EXISTS timeline_events_id_user_id_unique ON timeline_events(id, user_id)`);
+
     // Pre-check-ins table
     const preInfo = await client.execute("PRAGMA table_info('pre_checkins')");
     if (preInfo.rows.length === 0) {
@@ -158,14 +167,17 @@ export async function ensureCheckinsSchema() {
             CREATE TABLE IF NOT EXISTS pre_checkins (
                 id TEXT PRIMARY KEY NOT NULL,
                 appointment_id TEXT NOT NULL,
-                patient_id TEXT NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
-                patient_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                patient_id TEXT NOT NULL,
+                patient_user_id TEXT NOT NULL,
                 token TEXT NOT NULL UNIQUE,
                 token_expires_at INTEGER NOT NULL,
                 is_submitted INTEGER DEFAULT 0,
                 submitted_at INTEGER,
                 answers TEXT,
-                created_at INTEGER
+                created_at INTEGER,
+                UNIQUE(appointment_id),
+                FOREIGN KEY(patient_id, patient_user_id) REFERENCES patients(id, user_id) ON DELETE CASCADE,
+                FOREIGN KEY(appointment_id, patient_user_id) REFERENCES timeline_events(id, user_id) ON DELETE CASCADE
             )
         `);
     }
@@ -177,18 +189,24 @@ export async function ensureCheckinsSchema() {
             CREATE TABLE IF NOT EXISTS post_checkins (
                 id TEXT PRIMARY KEY NOT NULL,
                 appointment_id TEXT NOT NULL,
-                patient_id TEXT NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
-                patient_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                patient_id TEXT NOT NULL,
+                patient_user_id TEXT NOT NULL,
                 token TEXT NOT NULL UNIQUE,
                 token_expires_at INTEGER NOT NULL,
                 is_submitted INTEGER DEFAULT 0,
                 submitted_at INTEGER,
                 answers TEXT,
                 email_sent_at INTEGER,
-                created_at INTEGER
+                created_at INTEGER,
+                UNIQUE(appointment_id),
+                FOREIGN KEY(patient_id, patient_user_id) REFERENCES patients(id, user_id) ON DELETE CASCADE,
+                FOREIGN KEY(appointment_id, patient_user_id) REFERENCES timeline_events(id, user_id) ON DELETE CASCADE
             )
         `);
     }
+
+    await client.execute(`CREATE INDEX IF NOT EXISTS pre_checkins_patient_idx ON pre_checkins(patient_id, patient_user_id)`);
+    await client.execute(`CREATE INDEX IF NOT EXISTS post_checkins_patient_idx ON post_checkins(patient_id, patient_user_id)`);
 
     checkinsSchemaEnsured = true;
 }

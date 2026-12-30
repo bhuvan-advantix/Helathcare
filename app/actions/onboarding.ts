@@ -9,6 +9,7 @@ import { revalidatePath } from "next/cache";
 import { syncPatientToAbdm, syncPractitionerToAbdm } from "@/lib/abdm/sync";
 import { hashLookupValue } from '@/lib/security/encrypted-fields';
 import { recordClinicalAuditEvent } from '@/lib/abdm/audit';
+import { addStructuredPatientProfile } from '@/lib/patient/structured-profile';
 
 export async function completeOnboarding(role: "patient" | "doctor", formData: any, avatarUrl?: string) {
     const session = await getServerSession(authOptions);
@@ -62,9 +63,10 @@ export async function completeOnboarding(role: "patient" | "doctor", formData: a
                 .from(users)
                 .where(like(users.customId, `${idPrefix}%`));
 
-            const deletedUsers = await db.select({ customId: deletedAccounts.customId })
-                .from(deletedAccounts)
-                .where(like(deletedAccounts.customId, `${idPrefix}%`));
+            // Archived IDs are encrypted at rest, so filter them after Drizzle decrypts them.
+            const deletedUsers = (await db.select({ customId: deletedAccounts.customId })
+                .from(deletedAccounts))
+                .filter((record) => record.customId?.startsWith(idPrefix));
 
             // Combine both lists
             const allIdsEverUsed = [...activeUsers, ...deletedUsers];
@@ -142,14 +144,16 @@ export async function completeOnboarding(role: "patient" | "doctor", formData: a
                 bloodGroup: formData.bloodGroup,
                 height: formData.height,
                 weight: formData.weight,
-                allergies: formData.allergies,
-                currentMedications: formData.currentMedications,
                 pastSurgeries: formData.pastSurgeries,
-                chronicConditions: formData.chronicConditions,
                 lifestyle: formData.lifestyle,
             }).returning({ id: patients.id });
 
             if (insertedPatient?.id) {
+                await addStructuredPatientProfile(insertedPatient.id, {
+                    allergies: formData.allergies,
+                    medications: formData.currentMedications,
+                    conditions: formData.chronicConditions,
+                });
                 await recordClinicalAuditEvent({
                     actorUserId: session.user.id,
                     actorType: 'patient',

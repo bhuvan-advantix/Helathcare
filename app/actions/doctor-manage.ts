@@ -23,7 +23,7 @@ async function doctorCanAccessPatient(userId: string, patientId: string) {
 export async function updateItemStatus(
     type: 'medication' | 'allergy' | 'condition',
     itemId: string,
-    status: 'active' | 'stopped' | 'hidden' | 'completed' | 'cancelled'
+    status: 'active' | 'stopped' | 'hidden'
 ) {
     const session = await getServerSession(authOptions);
     if (!session || session.user.role !== 'doctor') return { success: false, error: "Unauthorized" };
@@ -42,7 +42,8 @@ export async function updateItemStatus(
         }
 
         if (type === 'medication') {
-            await db.update(medications).set({ status }).where(eq(medications.id, itemId));
+            const medicationStatus = status === 'active' ? 'Active' : status === 'stopped' ? 'Stopped' : 'Hidden';
+            await db.update(medications).set({ status: medicationStatus }).where(eq(medications.id, itemId));
         } else if (type === 'allergy') {
             await db.update(patientAllergies).set({ status }).where(eq(patientAllergies.id, itemId));
         } else if (type === 'condition') {
@@ -82,7 +83,7 @@ export async function addMedication(data: any) {
             frequency: data.frequency,
             purpose: data.purpose,
             startDate: data.startDate,
-            status: 'active',
+            status: 'Active',
             addedBy: `Dr. ${session.user.name}`,
             // In schema we didn't add doctorId column to medications table properly in previous steps 
             // (Wait, I checked schema.ts, I didn't add doctorId to medications, only addedBy text).
@@ -106,7 +107,7 @@ export async function addMedication(data: any) {
                 name: data.name,
                 dosage: data.dosage,
                 frequency: data.frequency,
-                status: 'active',
+                status: 'Active',
             });
         }
         revalidatePath('/doctor/patient/[id]');

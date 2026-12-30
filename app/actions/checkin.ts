@@ -10,11 +10,28 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { recordClinicalAuditEvent } from '@/lib/abdm/audit';
 import { readSignedSession } from "@/lib/security/signed-session";
+import { canViewPatient } from '@/lib/security/patient-access';
 
 // ─── Token Generator ──────────────────────────────────────────────────────────
 // Creates a URL-safe unique token tied to the appointment
 function generateToken(): string {
     return uuidv4().replace(/-/g, '') + uuidv4().replace(/-/g, '');
+}
+
+async function patientOwnsAppointment(patientId: string, patientUserId: string, appointmentId: string) {
+    const [patient] = await db.select({ id: patients.id })
+        .from(patients)
+        .where(and(eq(patients.id, patientId), eq(patients.userId, patientUserId)))
+        .limit(1);
+    const [appointment] = await db.select({ id: timelineEvents.id })
+        .from(timelineEvents)
+        .where(and(
+            eq(timelineEvents.id, appointmentId),
+            eq(timelineEvents.userId, patientUserId),
+            eq(timelineEvents.eventType, 'appointment'),
+        ))
+        .limit(1);
+    return Boolean(patient && appointment);
 }
 
 // ─── Create Pre-Check-In Record & Send Email ──────────────────────────────────
@@ -36,6 +53,10 @@ export async function createPreCheckinAndSendEmail({
 }): Promise<{ success: boolean; error?: string }> {
     try {
         await ensureCheckinsSchema();
+
+        if (!await patientOwnsAppointment(patientId, patientUserId, appointmentId)) {
+            return { success: false, error: "Appointment does not belong to this patient." };
+        }
 
         // Fetch patient email
         const [user] = await db.select({ name: users.name, email: users.email })
@@ -109,6 +130,10 @@ export async function createPostCheckinRecord({
 }): Promise<{ success: boolean; error?: string }> {
     try {
         await ensureCheckinsSchema();
+
+        if (!await patientOwnsAppointment(patientId, patientUserId, appointmentId)) {
+            return { success: false, error: "Appointment does not belong to this patient." };
+        }
 
         // Check if already exists
         const existing = await db.select({ id: postCheckins.id })
@@ -375,6 +400,10 @@ export async function getCheckinsForPatient(patientId: string): Promise<{
         }
 
         if (!patientId) return { success: false, error: "Patient ID is required." };
+
+        if (session?.user?.role === 'doctor' && !await canViewPatient(session.user.id, 'doctor', patientId)) {
+            return { success: false, error: "Patient not found or doctor profile is unavailable." };
+        }
 
         await ensureCheckinsSchema();
 

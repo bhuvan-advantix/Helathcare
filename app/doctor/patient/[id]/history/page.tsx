@@ -18,7 +18,6 @@ export default async function PatientHistoryPage({ params }: { params: Promise<{
     }
 
     const { id: patientId } = await params;
-
     // Fetch Patient & User Details
     const patientData = await db.select({
         patient: patients,

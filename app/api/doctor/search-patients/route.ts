@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/db";
-import { users, patients } from "@/db/schema";
-import { and, eq, like, or } from "drizzle-orm";
+import { users, patients, doctors, patientConditions } from "@/db/schema";
+import { and, eq, like, or, inArray } from "drizzle-orm";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { recordClinicalAuditEvent } from '@/lib/abdm/audit';
@@ -12,6 +12,12 @@ export async function GET(req: NextRequest) {
     if (!session || session.user.role !== 'doctor') {
         return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
+
+    const [doctor] = await db.select({ id: doctors.id })
+        .from(doctors)
+        .where(eq(doctors.userId, session.user.id))
+        .limit(1);
+    if (!doctor) return NextResponse.json({ error: "Doctor profile not found" }, { status: 403 });
 
     const { searchParams } = new URL(req.url);
     const query = searchParams.get('q')?.trim() ?? '';
@@ -36,7 +42,6 @@ export async function GET(req: NextRequest) {
             gender: patients.gender,
             dateOfBirth: patients.dateOfBirth,
             phoneNumber: patients.phoneNumber,
-            chronicConditions: patients.chronicConditions,
         })
             .from(patients)
             .innerJoin(users, eq(users.id, patients.userId))
@@ -63,11 +68,23 @@ export async function GET(req: NextRequest) {
             gender: patients.gender,
             dateOfBirth: patients.dateOfBirth,
             phoneNumber: patients.phoneNumber,
-            chronicConditions: patients.chronicConditions,
-        }).from(patients).innerJoin(users, eq(users.id, patients.userId)).where(eq(users.role, 'patient'));
+        }).from(patients)
+            .innerJoin(users, eq(users.id, patients.userId))
+            .where(eq(users.role, 'patient'));
+
+        const patientIds = phoneOrConditionMatches.map(patient => patient.id);
+        const conditionRows = patientIds.length
+            ? await db.select({ patientId: patientConditions.patientId, conditionName: patientConditions.conditionName })
+                .from(patientConditions)
+                .where(and(inArray(patientConditions.patientId, patientIds), eq(patientConditions.status, 'active')))
+            : [];
+        const conditionsByPatient = new Map<string, string[]>();
+        for (const row of conditionRows) conditionsByPatient.set(row.patientId, [
+            ...(conditionsByPatient.get(row.patientId) ?? []), row.conditionName,
+        ]);
 
         const matches = [...rawPatients, ...phoneOrConditionMatches.filter((p) =>
-            p.phoneNumber?.includes(query) || p.chronicConditions?.toLowerCase().includes(query.toLowerCase()))];
+            p.phoneNumber?.includes(query) || (conditionsByPatient.get(p.id) ?? []).some(condition => condition.toLowerCase().includes(query.toLowerCase())))];
         const uniquePatients = [...new Map(matches.map((p) => [p.id, p])).values()].slice(0, 15);
 
 
@@ -83,7 +100,7 @@ export async function GET(req: NextRequest) {
                 }
                 age = calculatedAge;
             }
-            return { ...p, age };
+            return { ...p, age, chronicConditions: (conditionsByPatient.get(p.id) ?? []).join(', ') };
         });
 
         await recordClinicalAuditEvent({

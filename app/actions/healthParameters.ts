@@ -3,6 +3,9 @@
 import { db } from '@/db';
 import { healthParameters } from '@/db/schema';
 import { eq, and, lt } from 'drizzle-orm';
+import { getServerSession } from 'next-auth';
+import { authOptions } from '@/lib/auth';
+import { canViewPatient } from '@/lib/security/patient-access';
 
 interface HealthParameter {
     id: string;
@@ -22,6 +25,10 @@ export async function generateHealthParametersAnalysis(
     patientId: string
 ) {
     try {
+        const session = await getServerSession(authOptions);
+        if (!session?.user?.id || !await canViewPatient(session.user.id, session.user.role, patientId)) {
+            return { success: false, error: 'Unauthorized', analysis: '' };
+        }
         console.log('[generateHealthParametersAnalysis] Starting analysis');
         console.log('[generateHealthParametersAnalysis] Current parameters:', currentParameters.length);
 

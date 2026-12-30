@@ -1,12 +1,13 @@
 "use server";
 
 import { db } from "@/db";
-import { users, patients, doctorPatientRelations, doctors } from "@/db/schema";
-import { eq, like } from "drizzle-orm";
+import { users, patients, doctorPatientRelations, doctors, patientConditions } from "@/db/schema";
+import { and, eq, like, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import bcrypt from "bcryptjs";
 import { hashLookupValue } from '@/lib/security/encrypted-fields';
 import { recordClinicalAuditEvent } from '@/lib/abdm/audit';
+import { addStructuredPatientProfile } from '@/lib/patient/structured-profile';
 
 export interface CampaignFormData {
     name: string;
@@ -139,10 +140,11 @@ export async function registerCampaignPatient(formData: CampaignFormData) {
             bloodGroup: formData.bloodGroup || "Unknown",
             height: formData.height ? `${formData.height} cm` : null,
             weight: formData.weight ? `${formData.weight} kg` : null,
-            chronicConditions: conditionsString,
             lifestyle: lifestyleString,
             medicalHistory: "Health Screening Campaign Intake",
         }).returning();
+
+        await addStructuredPatientProfile(newPatient.id, { conditions: allConditions }, 'campaign_intake');
 
         await recordClinicalAuditEvent({
             actorType: 'campaign_intake',
@@ -207,22 +209,36 @@ export async function getCampaignLiveStats() {
             };
         }
 
-        const allPatients = await db.select({
+        const patientSelection = {
             id: patients.id,
             age: patients.age,
             gender: patients.gender,
-            chronicConditions: patients.chronicConditions,
             createdAt: patients.createdAt,
             name: users.name,
             customId: users.customId,
-        })
-        .from(patients)
-        .leftJoin(users, eq(patients.userId, users.id));
+        };
+        const allPatients = await db.select(patientSelection)
+            .from(patients)
+            .leftJoin(users, eq(patients.userId, users.id));
+        const patientIds = allPatients.map(p => p.id);
+        const conditionRows = patientIds.length
+            ? await db.select({ patientId: patientConditions.patientId, conditionName: patientConditions.conditionName })
+                .from(patientConditions)
+                .where(and(inArray(patientConditions.patientId, patientIds), eq(patientConditions.status, 'active')))
+            : [];
+        const conditionsByPatient = new Map<string, string[]>();
+        for (const row of conditionRows) conditionsByPatient.set(row.patientId, [
+            ...(conditionsByPatient.get(row.patientId) ?? []), row.conditionName,
+        ]);
+        const patientsWithConditions = allPatients.map(p => ({
+            ...p,
+            chronicConditions: (conditionsByPatient.get(p.id) ?? []).join(', '),
+        }));
 
         const todayStart = new Date();
         todayStart.setHours(0, 0, 0, 0);
 
-        const todayPatients = allPatients.filter(p => {
+        const todayPatients = patientsWithConditions.filter(p => {
             if (!p.createdAt) return false;
             return new Date(p.createdAt) >= todayStart;
         });

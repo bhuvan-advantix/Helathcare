@@ -71,34 +71,8 @@ export default function DoctorPatientProfileView({
         }
     };
 
-    // Combine DB medications with legacy patient.currentMedications
-    const getDisplayMedications = () => {
-        const meds = [...(medications || [])];
-        const existingNames = new Set(meds.map(m => m.name.toLowerCase()));
-
-        if (patient?.currentMedications && patient.currentMedications !== 'None' && patient.currentMedications !== 'undefined') {
-            const legacyList = patient.currentMedications.split(',').map((s: string) => s.trim()).filter(Boolean);
-            legacyList.forEach((name: string, idx: number) => {
-                const lowerName = name.toLowerCase();
-                if (!existingNames.has(lowerName)) {
-                    meds.push({
-                        id: `legacy-${idx}-${lowerName.replace(/\s+/g, '-')}`,
-                        name: name,
-                        status: 'Active',
-                        dosage: 'Not specified',
-                        frequency: 'Legacy Record',
-                        purpose: '',
-                        isLegacy: true
-                    });
-                    existingNames.add(lowerName);
-                }
-            });
-        }
-        return meds;
-    };
-
     const displayMedications = (() => {
-        const meds = getDisplayMedications();
+        const meds = [...(medications || [])];
         // Sort: Active first, then Stopped, then Hidden
         const order: Record<string, number> = { Active: 0, Stopped: 1, Hidden: 2 };
         return meds.sort((a: any, b: any) => (order[a.status] ?? 3) - (order[b.status] ?? 3));
@@ -121,20 +95,10 @@ export default function DoctorPatientProfileView({
     const handleMedAction = async (action: string, med: any) => {
         setIsLoading(med.id);
         try {
-            if (med.isLegacy) {
-                let newStatus = 'Active';
-                if (action === 'stop') newStatus = 'Stopped';
-                if (action === 'hide') newStatus = 'Hidden';
-                if (action === 'unhide') newStatus = 'Active';
-                await updateMedication(patient.id, med.id, {
-                    name: med.name, originalName: med.name, status: newStatus
-                }, true);
-            } else {
-                if (action === 'stop') await stopMedication(med.id);
-                if (action === 'resume') await restartMedication(med.id);
-                if (action === 'hide') await hideMedication(med.id);
-                if (action === 'unhide') await restartMedication(med.id);
-            }
+            if (action === 'stop') await stopMedication(med.id);
+            if (action === 'resume') await restartMedication(med.id);
+            if (action === 'hide') await hideMedication(med.id);
+            if (action === 'unhide') await restartMedication(med.id);
             router.refresh();
         } catch (error) {
             console.error(error);
@@ -148,8 +112,8 @@ export default function DoctorPatientProfileView({
         setEditingMed(med);
         setEditForm({
             name: med.name,
-            dosage: med.dosage === 'Not specified' ? '' : med.dosage || '',
-            frequency: med.frequency === 'Legacy Record' ? '' : med.frequency || '',
+            dosage: med.dosage || '',
+            frequency: med.frequency || '',
             purpose: med.purpose || '',
             durationDays: med.durationDays ? String(med.durationDays) : ''
         });
@@ -162,8 +126,7 @@ export default function DoctorPatientProfileView({
             await updateMedication(patient.id, editingMed.id, {
                 ...editForm,
                 durationDays: editForm.durationDays ? parseInt(editForm.durationDays, 10) : null,
-                originalName: editingMed.isLegacy ? editingMed.name : undefined
-            }, editingMed.isLegacy);
+            });
             setEditingMed(null);
             router.refresh();
         } catch (error) {

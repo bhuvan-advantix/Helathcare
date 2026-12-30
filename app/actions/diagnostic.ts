@@ -8,6 +8,7 @@ import { eq, and } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { v4 as uuidv4 } from 'uuid';
 import { recordClinicalAuditEvent } from '@/lib/abdm/audit';
+import { getAssignedDoctorId } from '@/lib/security/patient-access';
 
 export interface DiagnosticNodeInput {
     id: string;
@@ -154,6 +155,13 @@ export async function deleteDiagnostic(diagnosticId: string) {
     if (session.user.role !== 'doctor') return { success: false, error: 'Unauthorized' };
     const [doctor] = await db.select({ id: doctors.id }).from(doctors).where(eq(doctors.userId, session.user.id)).limit(1);
     if (!doctor) return { success: false, error: 'Unauthorized' };
+    const [existing] = await db.select({ patientId: patientDiagnostics.patientId })
+        .from(patientDiagnostics)
+        .where(and(eq(patientDiagnostics.id, diagnosticId), eq(patientDiagnostics.doctorId, doctor.id)))
+        .limit(1);
+    if (!existing || !await getAssignedDoctorId(session.user.id, existing.patientId)) {
+        return { success: false, error: 'Unauthorized' };
+    }
     const deleted = await db.delete(patientDiagnostics).where(and(
         eq(patientDiagnostics.id, diagnosticId),
         eq(patientDiagnostics.doctorId, doctor.id),

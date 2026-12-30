@@ -10,8 +10,10 @@ import {
     abdmDocumentVersions,
     abdmPractitioners,
     abdmEncounters,
+    abdmTerminologyMappings,
 } from '@/db/schema';
 import { and, desc, eq } from 'drizzle-orm';
+import { validateFhirR4Resource } from '@/lib/interoperability/fhir-validation';
 import { recordAbdmAuditEvent, type AbdmAuditAction } from '@/lib/abdm/audit';
 import {
     mapFhirPatient,
@@ -23,6 +25,7 @@ import {
     mapFhirAllergyIntolerance,
     mapFhirCondition,
 } from '@/lib/interoperability/mappers/fhir';
+import { protectPatientPayload } from '@/lib/security/patient-payload';
 
 function hashPayload(payload: unknown): string {
     return crypto.createHash('sha256').update(JSON.stringify(payload)).digest('hex');
@@ -40,6 +43,34 @@ function assertFhirPayload(payload: unknown, expectedType: string, expectedId: s
     if (resource?.resourceType !== expectedType || resource?.id !== expectedId) {
         throw new Error(`Invalid ${expectedType} payload identity for ${expectedId}.`);
     }
+    const validation = validateFhirR4Resource(payload);
+    if (!validation.valid) {
+        throw new Error(`FHIR R4 validation failed for ${expectedType}/${expectedId}: ${validation.issues.map(i => i.message).join('; ')}`);
+    }
+}
+
+async function lookupTerminologyCoding(display: string): Promise<{ system?: string; code?: string; display: string }> {
+    try {
+        const [mapping] = await db
+            .select({
+                targetSystem: abdmTerminologyMappings.targetSystem,
+                targetCode: abdmTerminologyMappings.targetCode,
+                targetDisplay: abdmTerminologyMappings.targetDisplay,
+            })
+            .from(abdmTerminologyMappings)
+            .where(eq(abdmTerminologyMappings.sourceCode, display))
+            .limit(1);
+        if (mapping) {
+            return {
+                system: mapping.targetSystem,
+                code: mapping.targetCode,
+                display: mapping.targetDisplay || display,
+            };
+        }
+    } catch {
+        // Fallback to display-only coding if lookup fails
+    }
+    return { display };
 }
 
 /** Keep the ABDM catalog row linked to the source record for every resource. */
@@ -85,7 +116,7 @@ async function insertAbdmClinicalResourceVersion(input: {
         sourceTable: input.sourceTable,
         sourceRecordId: input.sourceRecordId,
         resourceVersion: nextVersion,
-        payloadJson: input.payloadJson,
+        payloadJson: await protectPatientPayload(input.patientId, input.payloadJson),
         payloadHash: input.payloadHash,
         effectiveAt: input.effectiveAt,
         lastUpdated: input.now,
@@ -194,7 +225,6 @@ async function recordFhirHistoryAndLink(params: {
         id: fhirResourceRecords.id,
         versionId: fhirResourceRecords.versionId,
         payloadHash: fhirResourceRecords.payloadHash,
-        payloadJson: fhirResourceRecords.payloadJson,
     })
         .from(fhirResourceRecords)
         .where(and(
@@ -223,14 +253,14 @@ async function recordFhirHistoryAndLink(params: {
     if (latest && !isUnchanged) {
         await db.update(fhirResourceRecords).set({
             versionId: String(nextVersion),
-            payloadJson: withFhirVersion(params.payload, nextVersion),
+            payloadJson: await protectPatientPayload(params.patientId, withFhirVersion(params.payload, nextVersion)),
             payloadHash: baseHash,
             lastUpdated: now,
             updatedAt: now,
         }).where(eq(fhirResourceRecords.id, latest.id));
     } else if (latest && shouldCreateInitialHistory) {
         await db.update(fhirResourceRecords).set({
-            payloadJson: withFhirVersion(params.payload, currentVersion),
+            payloadJson: await protectPatientPayload(params.patientId, withFhirVersion(params.payload, currentVersion)),
             payloadHash: baseHash,
             updatedAt: now,
         }).where(eq(fhirResourceRecords.id, latest.id));
@@ -247,7 +277,7 @@ async function recordFhirHistoryAndLink(params: {
             resourceType: params.resourceType,
             resourceId: params.resourceId,
             versionId: String(versionForHistory),
-            payloadJson: withFhirVersion(params.payload, versionForHistory),
+            payloadJson: await protectPatientPayload(params.patientId, withFhirVersion(params.payload, versionForHistory)),
             payloadHash: baseHash,
             changedBy: params.changedBy ?? 'system',
             changeReason: versionForHistory === 1 ? 'initial_sync' : 'resource_update',
@@ -382,7 +412,7 @@ export async function syncPatientToAbdm(input: {
             sourceTable: 'patients',
             sourceRecordId: input.patientId,
             patientId: input.patientId,
-            payloadJson: fhirPatient,
+            payloadJson: await protectPatientPayload(input.patientId, fhirPatient),
             payloadHash,
             lastUpdated: now,
             createdAt: now,
@@ -396,6 +426,7 @@ export async function syncPatientToAbdm(input: {
             payload: fhirPatient,
             payloadHash,
             changedBy: input.userId,
+            patientId: input.patientId,
         });
 
         await ensureAbdmMetadata({
@@ -464,7 +495,7 @@ export async function syncLabReportToAbdm(input: {
                         sourceTable: 'lab_reports',
                         sourceRecordId: input.reportId,
                         patientId: input.patientId,
-                        payloadJson: obs,
+                        payloadJson: await protectPatientPayload(input.patientId, obs),
                         payloadHash: obsHash,
                         lastUpdated: now,
                         createdAt: now,
@@ -489,7 +520,7 @@ export async function syncLabReportToAbdm(input: {
                         profileUrl: `${FHIR_PROFILE_BASE}/Observation`,
                         sourceTable: 'lab_reports',
                         sourceRecordId: input.reportId,
-                        payloadJson: obs,
+                        payloadJson: await protectPatientPayload(input.patientId, obs),
                         payloadHash: obsHash,
                         effectiveAt: input.reportDate ? new Date(input.reportDate) : now,
                         lastUpdated: now,
@@ -531,7 +562,7 @@ export async function syncLabReportToAbdm(input: {
             sourceTable: 'lab_reports',
             sourceRecordId: input.reportId,
             patientId: input.patientId,
-            payloadJson: diagReport,
+            payloadJson: await protectPatientPayload(input.patientId, diagReport),
             payloadHash: diagHash,
             lastUpdated: now,
             createdAt: now,
@@ -557,7 +588,7 @@ export async function syncLabReportToAbdm(input: {
             profileUrl: `${FHIR_PROFILE_BASE}/DiagnosticReportLab`,
             sourceTable: 'lab_reports',
             sourceRecordId: input.reportId,
-            payloadJson: diagReport,
+            payloadJson: await protectPatientPayload(input.patientId, diagReport),
             payloadHash: diagHash,
             effectiveAt: input.reportDate ? new Date(input.reportDate) : now,
             lastUpdated: now,
@@ -643,7 +674,7 @@ export async function syncMedicationToAbdm(input: {
             sourceTable: 'medications',
             sourceRecordId: input.medicationId,
             patientId: input.patientId,
-            payloadJson: medReq,
+            payloadJson: await protectPatientPayload(input.patientId, medReq),
             payloadHash: medHash,
             lastUpdated: now,
             createdAt: now,
@@ -669,7 +700,7 @@ export async function syncMedicationToAbdm(input: {
             profileUrl: `${FHIR_PROFILE_BASE}/MedicationRequest`,
             sourceTable: 'medications',
             sourceRecordId: input.medicationId,
-            payloadJson: medReq,
+            payloadJson: await protectPatientPayload(input.patientId, medReq),
             payloadHash: medHash,
             effectiveAt: now,
             lastUpdated: now,
@@ -726,7 +757,7 @@ export async function syncConsultationToAbdm(input: {
             sourceTable: 'prescriptions',
             sourceRecordId: input.prescriptionId,
             patientId: input.patientId,
-            payloadJson: encounter,
+            payloadJson: await protectPatientPayload(input.patientId, encounter),
             payloadHash: encHash,
             lastUpdated: now,
             createdAt: now,
@@ -764,7 +795,7 @@ export async function syncConsultationToAbdm(input: {
             profileUrl: `${FHIR_PROFILE_BASE}/Encounter`,
             sourceTable: 'prescriptions',
             sourceRecordId: input.prescriptionId,
-            payloadJson: encounter,
+            payloadJson: await protectPatientPayload(input.patientId, encounter),
             payloadHash: encHash,
             effectiveAt: now,
             lastUpdated: now,
@@ -818,7 +849,7 @@ export async function syncPractitionerToAbdm(input: {
             profileUrl: `${FHIR_PROFILE_BASE}/Practitioner`,
             sourceTable: 'doctors',
             sourceRecordId: input.doctorId,
-            payloadJson: fhirPractitioner,
+            payloadJson: await protectPatientPayload(null, fhirPractitioner),
             payloadHash,
             lastUpdated: now,
             createdAt: now,
@@ -887,7 +918,7 @@ export async function syncAllergyToAbdm(input: {
             sourceTable: 'patient_allergies',
             sourceRecordId: input.allergyId,
             patientId: input.patientId,
-            payloadJson: fhirAllergy,
+            payloadJson: await protectPatientPayload(input.patientId, fhirAllergy),
             payloadHash,
             lastUpdated: now,
             createdAt: now,
@@ -912,7 +943,7 @@ export async function syncAllergyToAbdm(input: {
             profileUrl: `${FHIR_PROFILE_BASE}/AllergyIntolerance`,
             sourceTable: 'patient_allergies',
             sourceRecordId: input.allergyId,
-            payloadJson: fhirAllergy,
+            payloadJson: await protectPatientPayload(input.patientId, fhirAllergy),
             payloadHash,
             effectiveAt: now,
             lastUpdated: now,
@@ -959,7 +990,7 @@ export async function syncConditionToAbdm(input: {
             sourceTable: 'patient_conditions',
             sourceRecordId: input.conditionId,
             patientId: input.patientId,
-            payloadJson: fhirCondition,
+            payloadJson: await protectPatientPayload(input.patientId, fhirCondition),
             payloadHash,
             lastUpdated: now,
             createdAt: now,
@@ -984,7 +1015,7 @@ export async function syncConditionToAbdm(input: {
             profileUrl: `${FHIR_PROFILE_BASE}/Condition`,
             sourceTable: 'patient_conditions',
             sourceRecordId: input.conditionId,
-            payloadJson: fhirCondition,
+            payloadJson: await protectPatientPayload(input.patientId, fhirCondition),
             payloadHash,
             effectiveAt: now,
             lastUpdated: now,
@@ -1050,7 +1081,7 @@ export async function syncVitalsToAbdm(input: {
                 sourceTable: 'patient_vitals',
                 sourceRecordId: input.vitalId,
                 patientId: input.patientId,
-                payloadJson: obs,
+                payloadJson: await protectPatientPayload(input.patientId, obs),
                 payloadHash,
                 lastUpdated: now,
                 createdAt: now,
@@ -1075,7 +1106,7 @@ export async function syncVitalsToAbdm(input: {
                 profileUrl: `${FHIR_PROFILE_BASE}/ObservationVitalSigns`,
                 sourceTable: 'patient_vitals',
                 sourceRecordId: input.vitalId,
-                payloadJson: obs,
+                payloadJson: await protectPatientPayload(input.patientId, obs),
                 payloadHash,
                 effectiveAt: now,
                 lastUpdated: now,
@@ -1127,7 +1158,7 @@ export async function syncAppointmentToAbdm(input: {
             sourceTable: 'timeline_events',
             sourceRecordId: input.appointmentId,
             patientId: input.patientId,
-            payloadJson: encounter,
+            payloadJson: await protectPatientPayload(input.patientId, encounter),
             payloadHash,
             lastUpdated: now,
             createdAt: now,
@@ -1197,7 +1228,7 @@ export async function syncLabOrderToAbdm(input: {
             sourceTable: 'lab_orders',
             sourceRecordId: input.orderId,
             patientId: input.patientId,
-            payloadJson: payload,
+            payloadJson: await protectPatientPayload(input.patientId, payload),
             payloadHash,
             lastUpdated: now,
             createdAt: now,
@@ -1222,7 +1253,7 @@ export async function syncLabOrderToAbdm(input: {
             profileUrl: `${FHIR_PROFILE_BASE}/ServiceRequest`,
             sourceTable: 'lab_orders',
             sourceRecordId: input.orderId,
-            payloadJson: payload,
+            payloadJson: await protectPatientPayload(input.patientId, payload),
             payloadHash,
             effectiveAt: now,
             lastUpdated: now,

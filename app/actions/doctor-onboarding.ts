@@ -61,7 +61,9 @@ export async function onboardDoctor(data: any) {
             let maxNum = 0;
             
             const activeUsers = await db.select({ customId: users.customId }).from(users).where(like(users.customId, `${idPrefix}%`));
-            const delUsers = await db.select({ customId: deletedAccounts.customId }).from(deletedAccounts).where(like(deletedAccounts.customId, `${idPrefix}%`));
+            // Archived IDs are encrypted at rest, so filter them after Drizzle decrypts them.
+            const delUsers = (await db.select({ customId: deletedAccounts.customId }).from(deletedAccounts))
+                .filter((record) => record.customId?.startsWith(idPrefix));
             
             const allIds = [...activeUsers, ...delUsers];
             for (const record of allIds) {

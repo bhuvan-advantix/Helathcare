@@ -8,6 +8,7 @@ import { hashLookupValue } from '@/lib/security/encrypted-fields';
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { recordClinicalAuditEvent } from '@/lib/abdm/audit';
+import { replaceStructuredPatientList } from '@/lib/patient/structured-profile';
 
 // ... (imports)
 
@@ -47,9 +48,7 @@ export async function updateProfile(userId: string, data: any) {
             height: 'height',
             weight: 'weight',
             emergencyContactName: 'emergencyContactName',
-            emergencyContactPhone: 'emergencyContactPhone',
-            allergies: 'allergies',
-            chronicConditions: 'chronicConditions'
+            emergencyContactPhone: 'emergencyContactPhone'
         };
 
         for (const [dataKey, dbKey] of Object.entries(fieldMap)) {
@@ -69,6 +68,14 @@ export async function updateProfile(userId: string, data: any) {
             await db.update(patients)
                 .set(patientUpdates)
                 .where(eq(patients.userId, userId));
+        }
+        const [patientProfile] = await db.select({ id: patients.id }).from(patients)
+            .where(eq(patients.userId, userId)).limit(1);
+        if (patientProfile && data.allergies !== undefined) {
+            await replaceStructuredPatientList(patientProfile.id, 'allergies', data.allergies);
+        }
+        if (patientProfile && data.chronicConditions !== undefined) {
+            await replaceStructuredPatientList(patientProfile.id, 'conditions', data.chronicConditions);
         }
 
         // Update Doctor table fields
@@ -183,7 +190,7 @@ export async function deleteAccount(userId: string) {
             role: user.role,
             customId: user.customId,
             reason: 'User requested deletion',
-            profileSnapshot: JSON.stringify(profileData),
+            profileSnapshot: profileData,
         });
 
         // 4. Delete user (cascade should handle related records in patients/doctors tables)

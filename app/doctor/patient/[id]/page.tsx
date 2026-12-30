@@ -21,7 +21,6 @@ export default async function PatientPage({ params }: { params: Promise<{ id: st
     }
 
     const { id: patientId } = await params;
-
     // Fetch Patient Details
     const patientData = await db.select({
         patient: patients,
@@ -195,7 +194,13 @@ export default async function PatientPage({ params }: { params: Promise<{ id: st
             <main className="flex-grow pt-28 pb-12 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto w-full">
                 <ConsentRequestPanel patientId={patient.id} />
                 <DoctorPatientProfileView
-                    patient={{ ...user, ...patient, userId: user.id }}
+                    patient={{
+                        ...user,
+                        ...patient,
+                        userId: user.id,
+                        allergies: allergies.filter((item: any) => item.status === 'active').map((item: any) => item.allergen).join(', '),
+                        chronicConditions: conditions.filter((item: any) => item.status === 'active').map((item: any) => item.conditionName).join(', '),
+                    }}
                     doctor={doctor}
                     reports={reports}
                     healthParams={paramsData}

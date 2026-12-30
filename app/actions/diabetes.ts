@@ -8,6 +8,9 @@ import { eq, desc } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { v4 as uuidv4 } from 'uuid';
 import { recordClinicalAuditEvent } from '@/lib/abdm/audit';
+import { canAccessPatient, canViewPatient, getAssignedDoctorId } from '@/lib/security/patient-access';
+import { cookies } from 'next/headers';
+import { readSignedSession } from '@/lib/security/signed-session';
 
 export interface DiabetesRecordInput {
     patientId: string;
@@ -27,7 +30,7 @@ export async function addDiabetesRecord(input: DiabetesRecordInput) {
     await ensureDiabetesSchema();
     const session = await getServerSession(authOptions);
 
-    if (!session?.user) return { success: false, error: 'Unauthorized' };
+    if (!session?.user || session.user.role !== 'doctor') return { success: false, error: 'Unauthorized' };
 
     const [doctorRecord] = await db
         .select()
@@ -35,7 +38,10 @@ export async function addDiabetesRecord(input: DiabetesRecordInput) {
         .where(eq(doctors.userId, session.user.id))
         .limit(1);
 
-    const doctorId = doctorRecord?.id ?? null;
+    if (!doctorRecord || !await getAssignedDoctorId(session.user.id, input.patientId)) {
+        return { success: false, error: 'Unauthorized' };
+    }
+    const doctorId = doctorRecord.id;
 
     const recordId = uuidv4();
     await db.insert(diabetesRecords).values({
@@ -71,14 +77,15 @@ export async function addDiabetesRecord(input: DiabetesRecordInput) {
 
 export async function getDiabetesRecordsForPatient(patientId: string) {
     await ensureDiabetesSchema();
+    const session = await getServerSession(authOptions);
+    if (!session?.user || !await canViewPatient(session.user.id, session.user.role, patientId)) return [];
     const records = await db
         .select()
         .from(diabetesRecords)
         .where(eq(diabetesRecords.patientId, patientId))
         .orderBy(desc(diabetesRecords.testDate));
 
-    const session = await getServerSession(authOptions);
-    if (session?.user) await recordClinicalAuditEvent({
+    await recordClinicalAuditEvent({
         actorUserId: session.user.id,
         actorType: session.user.role,
         patientId,
@@ -106,12 +113,24 @@ export async function getDiabetesRecordsForPatient(patientId: string) {
 }
 
 export async function getAllDiabetesRecords() {
+    const cookieStore = await cookies();
+    const adminId = readSignedSession(cookieStore.get('admin_session')?.value, 'admin');
+    if (!adminId) return [];
     await ensureDiabetesSchema();
     const records = await db
         .select()
         .from(diabetesRecords)
         .orderBy(desc(diabetesRecords.recordedAt));
 
+
+    await recordClinicalAuditEvent({
+        actorUserId: adminId,
+        actorType: 'admin',
+        action: 'read',
+        resourceType: 'DiabetesRecordList',
+        resourceId: 'all',
+        metadata: { resultCount: records.length },
+    });
 
     return records.map(r => ({
         id: r.id,

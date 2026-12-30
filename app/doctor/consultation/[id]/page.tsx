@@ -16,7 +16,6 @@ export default async function ConsultationPage({ params }: { params: Promise<{ i
     }
 
     const { id: patientId } = await params;
-
     // Fetch Patient Details
     const patientData = await db.select({
         patient: patients,
@@ -86,7 +85,13 @@ export default async function ConsultationPage({ params }: { params: Promise<{ i
             <DoctorNavbar user={session.user} />
             <main className="flex-grow pt-28 pb-12 w-full">
                 <DoctorConsultationView
-                    patient={{ ...user, ...patient, userId: user.id }}
+                    patient={{
+                        ...user,
+                        ...patient,
+                        userId: user.id,
+                        allergies: allergies.filter((item: any) => item.status === 'active').map((item: any) => item.allergen).join(', '),
+                        chronicConditions: conditions.filter((item: any) => item.status === 'active').map((item: any) => item.conditionName).join(', '),
+                    }}
                     doctor={doctorWithName}
                     reports={reports}
                     healthParams={paramsData}

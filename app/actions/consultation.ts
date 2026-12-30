@@ -3,7 +3,7 @@
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { db } from "@/db";
-import { syncConsultationToAbdm, syncAppointmentToAbdm } from "@/lib/abdm/sync";
+import { syncConsultationToAbdm, syncAppointmentToAbdm, syncAllergyToAbdm } from "@/lib/abdm/sync";
 import {
     patients,
     healthParameters,
@@ -12,13 +12,15 @@ import {
     doctorPrivateNotes,
     doctors,
     users,
-    prescriptions
+    prescriptions,
+    patientAllergies
 } from "@/db/schema";
 import { ensurePrescriptionsSchema } from "@/db";
 import { eq, and } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { createPreCheckinAndSendEmail, createPostCheckinRecord } from "@/app/actions/checkin";
 import { recordClinicalAuditEvent } from '@/lib/abdm/audit';
+import { getAssignedDoctorId } from '@/lib/security/patient-access';
 
 /** Compute a future ISO date string from a human-readable follow-up string like "In 3 days", "In 1 week", etc. */
 function computeFollowUpDate(followUp: string): string | null {
@@ -64,6 +66,7 @@ export async function finishConsultation(
     try {
         const [doctor] = await db.select().from(doctors).where(eq(doctors.userId, session.user.id)).limit(1);
         if (!doctor) return { success: false, error: "Doctor profile not found" };
+        if (!await getAssignedDoctorId(session.user.id, patientId)) return { success: false, error: "Unauthorized" };
 
         const [patient] = await db.select().from(patients).where(eq(patients.id, patientId)).limit(1);
         if (!patient) return { success: false, error: "Patient not found" };
@@ -275,6 +278,7 @@ export async function appendPatientClinicalContext(
     try {
         const [patient] = await db.select().from(patients).where(eq(patients.id, patientId)).limit(1);
         if (!patient) return { success: false, error: "Patient not found" };
+        if (!await getAssignedDoctorId(session.user.id, patientId)) return { success: false, error: "Unauthorized" };
 
         const updates: Partial<typeof patients.$inferInsert> = {};
 
@@ -293,7 +297,27 @@ export async function appendPatientClinicalContext(
         };
 
         if (newData.allergies?.trim()) {
-            updates.allergies = mergeList(patient.allergies, newData.allergies);
+            const incoming = newData.allergies.split(',').map(value => value.trim()).filter(Boolean);
+            for (const allergen of incoming) {
+                const [existingAllergy] = await db.select({ id: patientAllergies.id })
+                    .from(patientAllergies)
+                    .where(and(eq(patientAllergies.patientId, patientId), eq(patientAllergies.allergen, allergen)))
+                    .limit(1);
+                if (existingAllergy) continue;
+                const [created] = await db.insert(patientAllergies).values({
+                    patientId,
+                    allergen,
+                    status: 'active',
+                    addedBy: `Dr. ${session.user.name}`,
+                }).returning({ id: patientAllergies.id });
+                if (created) await syncAllergyToAbdm({
+                    allergyId: created.id,
+                    patientId,
+                    userId: session.user.id,
+                    allergen,
+                    status: 'active',
+                });
+            }
         }
 
         if (newData.pastSurgeries?.trim()) {
@@ -348,6 +372,7 @@ export async function savePrescription(
 
         const [doctor] = await db.select().from(doctors).where(eq(doctors.userId, session.user.id)).limit(1);
         if (!doctor) return { success: false, error: "Doctor profile not found" };
+        if (!await getAssignedDoctorId(session.user.id, patientId)) return { success: false, error: "Unauthorized" };
 
         const [inserted] = await db.insert(prescriptions).values({
             patientId,
@@ -400,14 +425,9 @@ export async function getPrescriptionsForPatient(
                 .limit(1);
             if (!ownedPatient) return { success: false, error: "Unauthorized" };
         } else if (session.user.role === 'doctor') {
-            const [doctor] = await db.select({ id: doctors.id })
-                .from(doctors).where(eq(doctors.userId, session.user.id)).limit(1);
-            if (!doctor) return { success: false, error: "Unauthorized" };
-            const [writtenPrescription] = await db.select({ id: prescriptions.id })
-                .from(prescriptions)
-                .where(and(eq(prescriptions.patientId, patientId), eq(prescriptions.doctorId, doctor.id)))
-                .limit(1);
-            if (!writtenPrescription) return { success: false, error: "Unauthorized" };
+            const [patient] = await db.select({ id: patients.id }).from(patients).where(eq(patients.id, patientId)).limit(1);
+            const [doctor] = await db.select({ id: doctors.id }).from(doctors).where(eq(doctors.userId, session.user.id)).limit(1);
+            if (!patient || !doctor) return { success: false, error: "Unauthorized" };
         } else {
             return { success: false, error: "Unauthorized" };
         }

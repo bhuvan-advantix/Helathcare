@@ -2,7 +2,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { db, ensureLabReportsSchema, ensureMedicationsSchema } from "@/db";
-import { users, patients, medications, labReports, timelineEvents, doctors, patientDiagnostics } from "@/db/schema";
+import { users, patients, medications, labReports, timelineEvents, doctors, patientDiagnostics, patientAllergies, patientConditions } from "@/db/schema";
 import { eq, desc, and } from "drizzle-orm";
 import PatientDashboard from '@/components/PatientDashboard';
 import { getLatestHealthParameters } from '@/app/actions/labReports';
@@ -55,6 +55,8 @@ export default async function DashboardPage() {
     let diagnosticConditions: { id: string; conditionName: string; conditionStatus: string; createdAt: string | null }[] = [];
     let upcomingAppointmentsForDashboard: { id: string; title: string; eventDate: string; status: string | null; description: string | null }[] = [];
     let patientPrescriptions: any[] = [];
+    let structuredAllergies: string[] = [];
+    let structuredConditions: string[] = [];
 
     if (patientData) {
         await ensureLabReportsSchema();
@@ -62,6 +64,14 @@ export default async function DashboardPage() {
         // Auto-stop any medications whose duration has elapsed
         await autoStopExpiredMedications(patientData.id);
         patientMedications = await db.select().from(medications).where(eq(medications.patientId, patientData.id));
+        const [allergyRows, conditionRows] = await Promise.all([
+            db.select({ allergen: patientAllergies.allergen }).from(patientAllergies)
+                .where(and(eq(patientAllergies.patientId, patientData.id), eq(patientAllergies.status, 'active'))),
+            db.select({ conditionName: patientConditions.conditionName }).from(patientConditions)
+                .where(and(eq(patientConditions.patientId, patientData.id), eq(patientConditions.status, 'active'))),
+        ]);
+        structuredAllergies = allergyRows.map(row => row.allergen);
+        structuredConditions = conditionRows.map(row => row.conditionName);
 
         // Fetch this patient's diagnostic conditions (set by doctor on Diagnostic page)
         const diagnosticRows = await db
@@ -204,6 +214,8 @@ export default async function DashboardPage() {
         },
         patient: patientData ? {
             ...patientData,
+            allergies: structuredAllergies.join(', '),
+            chronicConditions: structuredConditions.join(', '),
             // Convert Date objects to strings for Client Component
             createdAt: patientData.createdAt?.toISOString() || null,
             medications: patientMedications.map(m => ({

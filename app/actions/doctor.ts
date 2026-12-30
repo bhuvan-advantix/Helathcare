@@ -2,12 +2,13 @@
 
 import { db } from "@/db";
 import { doctorPatientRelations, doctors, patients, timelineEvents, users, patientConditions } from "@/db/schema";
-import { and, eq, like, asc } from "drizzle-orm";
+import { and, eq, like, asc, inArray } from "drizzle-orm";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { recordClinicalAuditEvent } from '@/lib/abdm/audit';
 import { revalidatePath } from "next/cache";
 import { sql } from "drizzle-orm";
+import { getAssignedDoctorId } from '@/lib/security/patient-access';
 
 export async function getDoctorDashboardStats() {
     const session = await getServerSession(authOptions);
@@ -32,7 +33,6 @@ export async function getDoctorDashboardStats() {
             age: patients.age,
             gender: patients.gender,
             dateOfBirth: patients.dateOfBirth,
-            chronicConditions: patients.chronicConditions,
             addedAt: doctorPatientRelations.addedAt,
             lastVisit: patients.createdAt,
         })
@@ -40,6 +40,16 @@ export async function getDoctorDashboardStats() {
             .innerJoin(patients, eq(patients.id, doctorPatientRelations.patientId))
             .innerJoin(users, eq(users.id, patients.userId))
             .where(eq(doctorPatientRelations.doctorId, doctor.id));
+
+        const conditionsByPatient = new Map<string, string[]>();
+        const conditionRows = rawClinicPatients.length
+            ? await db.select({ patientId: patientConditions.patientId, conditionName: patientConditions.conditionName })
+                .from(patientConditions)
+                .where(and(inArray(patientConditions.patientId, rawClinicPatients.map(row => row.id)), eq(patientConditions.status, 'active')))
+            : [];
+        for (const row of conditionRows) {
+            conditionsByPatient.set(row.patientId, [...(conditionsByPatient.get(row.patientId) ?? []), row.conditionName]);
+        }
 
         const clinicPatients = rawClinicPatients.map(p => {
             let age = p.age;
@@ -53,7 +63,7 @@ export async function getDoctorDashboardStats() {
                 }
                 age = calculatedAge;
             }
-            return { ...p, age }; // Keep other fields, update age
+            return { ...p, chronicConditions: (conditionsByPatient.get(p.id) ?? []).join(', '), age };
         });
 
         await recordClinicalAuditEvent({
@@ -137,7 +147,11 @@ export async function getDoctorDashboardStats() {
             patientGender: patients.gender,
         }).from(timelineEvents)
             .innerJoin(users, eq(users.id, timelineEvents.userId))
-            .leftJoin(patients, eq(patients.userId, timelineEvents.userId))
+            .innerJoin(patients, eq(patients.userId, timelineEvents.userId))
+            .innerJoin(doctorPatientRelations, and(
+                eq(doctorPatientRelations.patientId, patients.id),
+                eq(doctorPatientRelations.doctorId, doctor.id),
+            ))
             .where(and(
                 eq(timelineEvents.doctorId, doctor.id),
                 eq(timelineEvents.eventType, 'appointment'),
@@ -174,8 +188,14 @@ export async function completeDoctorAppointment(appointmentId: string) {
     )).limit(1);
     if (!appointment) return { success: false, error: 'Appointment not found' };
 
-    await db.update(timelineEvents).set({ status: 'completed' }).where(eq(timelineEvents.id, appointment.id));
     const [patient] = await db.select({ id: patients.id }).from(patients).where(eq(patients.userId, appointment.userId)).limit(1);
+    if (!patient || !await getAssignedDoctorId(session.user.id, patient.id)) {
+        return { success: false, error: 'Unauthorized' };
+    }
+    await db.update(timelineEvents).set({ status: 'completed' }).where(and(
+        eq(timelineEvents.id, appointment.id),
+        eq(timelineEvents.doctorId, doctor.id),
+    ));
     await recordClinicalAuditEvent({
         actorUserId: session.user.id,
         actorType: 'doctor',
