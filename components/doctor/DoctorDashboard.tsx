@@ -35,6 +35,7 @@ import {
     Cell,
     ComposedChart,
     Line,
+    LineChart,
     Pie,
     PieChart,
     PolarAngleAxis,
@@ -76,6 +77,8 @@ interface DashboardStat {
 interface DashboardData {
     stats?: DashboardStat[];
     patients?: PatientRecord[];
+    specialization?: string | null;
+    monthlyTargetCompliance?: Array<{ month: string; onTarget: number; total: number; pct: number }>;
     upcomingAppointments?: Array<{
         id: string;
         title?: string | null;
@@ -278,29 +281,7 @@ export default function DoctorDashboard({ user, initialData }: Props) {
             }
 
             if (isMounted) {
-                setNews([
-                    {
-                        title: "WHO Accelerates Equitable Access to Cancer Diagnostics & Biomarker Screening",
-                        link: "https://www.who.int/news/item",
-                        pubDate: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
-                        description: "Global initiatives focus on early detection, liquid biopsy accessibility, and clinical pathway standardization across oncology care networks...",
-                        source: "WHO Global Health Directive",
-                    },
-                    {
-                        title: "Updated NCCN Guidelines for Early-Stage Invasive Breast Carcinoma",
-                        link: "https://www.nccn.org",
-                        pubDate: new Date(Date.now() - 86400000).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
-                        description: "New recommendations incorporate multimodality biomarker staging, genomic risk assays, and targeted endocrine therapy updates...",
-                        source: "NCCN Clinical Practice Guidelines",
-                    },
-                    {
-                        title: "Colorectal Cancer Screening Benchmark Strategy 2026",
-                        link: "https://www.who.int/news",
-                        pubDate: new Date(Date.now() - 172800000).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
-                        description: "Integrating non-invasive FIT testing with rapid-turnaround diagnostic colonoscopy tracking improves early-stage detection rates by 34%...",
-                        source: "PubMed Oncology Review",
-                    },
-                ]);
+                setNews([]);
                 setNewsLoading(false);
             }
         }
@@ -387,16 +368,10 @@ export default function DoctorDashboard({ user, initialData }: Props) {
     }, [patients]);
 
     // ── Chart 4: NEW Composed Dual-Axis Chart (Consultations + Target Line Overlay) ──
-    const composedTrendData = useMemo(() => {
-        const months = ["Oct", "Nov", "Dec", "Jan", "Feb", "Mar"];
-        const base = patients.length;
-        const targetRates = [74, 86, 79, 93, 88, 96];
-        return months.map((month, idx) => ({
-            month,
-            Consultations: Math.round(base * (0.85 + (idx % 3) * 0.45)),
-            BiomarkerTargetRate: targetRates[idx],
-        }));
-    }, [patients]);
+    const monthlyCompliance = initialData?.monthlyTargetCompliance ?? [];
+    const latestCompliance = monthlyCompliance[monthlyCompliance.length - 1] ?? null;
+    const prevCompliance = monthlyCompliance.length >= 2 ? monthlyCompliance[monthlyCompliance.length - 2] : null;
+    const complianceDelta = latestCompliance && prevCompliance ? latestCompliance.pct - prevCompliance.pct : null;
 
     // ── Chart 5: Condition Category Bar Chart ──────────────────────────────
     const categoryData = useMemo(() => {
@@ -449,17 +424,25 @@ export default function DoctorDashboard({ user, initialData }: Props) {
 
     // ── Vital Compliance & Demographics ─────────────────────────────────────
     const vitalComplianceData = useMemo(() => {
-        const total = Math.max(totalPatientsCount, 1);
-        const normalVitalsCount = Math.round(total * 0.82);
-        const targetHbA1cCount = Math.round(total * 0.76);
-        const imagingCompleteCount = Math.round(total * 0.88);
+    const calc = (name: string, key: string, fill: string) => {
+        const checked = patients.filter((p: any) => typeof p[key] === "boolean");
+        const met = checked.filter((p: any) => p[key]).length;
+        const pct = checked.length ? Math.round((met / checked.length) * 100) : null;
+        return { name, met, total: checked.length, pct, fill };
+    };
 
-        return [
-            { name: "Blood Pressure Normal", pct: Math.round((normalVitalsCount / total) * 100), fill: "#0d9488" },
-            { name: "Glycemic Control Target", pct: Math.round((targetHbA1cCount / total) * 100), fill: "#0284c7" },
-            { name: "Diagnostic Scans Complete", pct: Math.round((imagingCompleteCount / total) * 100), fill: "#7c3aed" },
+    return /oncolog/i.test(initialData?.specialization || "")
+        ? [
+            calc("Diagnostic Scans Complete", "scansComplete", "#7c3aed"),
+            calc("Biomarker Tests Complete", "biomarkersComplete", "#0d9488"),
+            calc("Follow-ups Completed on Time", "followUpsOnTime", "#0284c7"),
+        ]
+        : [
+            calc("Blood Pressure Normal", "bpNormal", "#0d9488"),
+            calc("Glycemic Control Target", "hba1cOnTarget", "#0284c7"),
+            calc("Diagnostic Scans Complete", "scansComplete", "#7c3aed"),
         ];
-    }, [totalPatientsCount]);
+    }, [patients, initialData?.specialization]);
 
     const ageDemographics = useMemo(() => {
         const brackets = { "18-35 yrs": 0, "36-50 yrs": 0, "51-65 yrs": 0, "65+ yrs": 0 };
@@ -494,6 +477,7 @@ export default function DoctorDashboard({ user, initialData }: Props) {
     const searchResults = universalResults;
 
     const todayStr = new Date().toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+    const isOncologyDoctor = /oncolog/i.test(initialData?.specialization || "");
 
     return (
         <div className="space-y-6 font-sans text-slate-800 pb-16">
@@ -755,10 +739,10 @@ export default function DoctorDashboard({ user, initialData }: Props) {
                                     </defs>
                                     <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
                                     <XAxis dataKey="month" stroke="#94a3b8" fontSize={11} fontWeight={700} tickLine={false} axisLine={false} />
-                                    <YAxis stroke="#94a3b8" fontSize={11} tickLine={false} axisLine={false} />
+                                    <YAxis stroke="#94a3b8" fontSize={11} tickLine={false} axisLine={false} allowDecimals={false} />
                                     <Tooltip contentStyle={tooltipStyle} />
-                                    <Area type="natural" dataKey="Screened" stroke="#0d9488" strokeWidth={3} fillOpacity={1} fill="url(#tealGrad)" />
-                                    <Area type="natural" dataKey="EarlyDetected" stroke="#0284c7" strokeWidth={3} fillOpacity={1} fill="url(#skyGrad)" />
+                                    <Area type="monotone" dataKey="Screened" stroke="#0d9488" strokeWidth={3} fillOpacity={1} fill="url(#tealGrad)" />
+                                    <Area type="monotone" dataKey="EarlyDetected" stroke="#0284c7" strokeWidth={3} fillOpacity={1} fill="url(#skyGrad)" />
                                 </AreaChart>
                             </ResponsiveContainer>
                         </div>
@@ -774,30 +758,36 @@ export default function DoctorDashboard({ user, initialData }: Props) {
                         </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 items-center">
-                            <div className="h-52 relative flex items-center justify-center">
-                                <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-                                    <PieChart>
-                                        <Pie
-                                            data={riskPieData}
-                                            cx="50%"
-                                            cy="50%"
-                                            innerRadius={55}
-                                            outerRadius={78}
-                                            paddingAngle={4}
-                                            dataKey="value"
-                                        >
-                                            {riskPieData.map((entry, index) => (
-                                                <Cell key={`cell-${index}`} fill={entry.color} />
-                                            ))}
-                                        </Pie>
-                                        <Tooltip contentStyle={tooltipStyle} />
-                                    </PieChart>
-                                </ResponsiveContainer>
-                                <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center">
-                                    <span className="text-2xl font-black text-slate-900">{totalPatientsCount}</span>
-                                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Patients</span>
+                            {totalPatientsCount > 0 ? (
+                                <div className="h-52 relative flex items-center justify-center [&_.recharts-wrapper]:outline-none [&_.recharts-surface]:outline-none">
+                                    <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                                        <PieChart>
+                                            <Pie
+                                                data={riskPieData}
+                                                cx="50%"
+                                                cy="50%"
+                                                innerRadius={55}
+                                                outerRadius={78}
+                                                paddingAngle={4}
+                                                dataKey="value"
+                                            >
+                                                {riskPieData.map((entry, index) => (
+                                                    <Cell key={`cell-${index}`} fill={entry.color} />
+                                                ))}
+                                            </Pie>
+                                            <Tooltip contentStyle={tooltipStyle} />
+                                        </PieChart>
+                                    </ResponsiveContainer>
+                                    <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center">
+                                        <span className="text-2xl font-black text-slate-900">{totalPatientsCount}</span>
+                                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Patients</span>
+                                    </div>
                                 </div>
-                            </div>
+                            ) : (
+                                <div className="h-52 flex items-center justify-center rounded-2xl bg-slate-50 border border-dashed border-slate-200">
+                                    <p className="text-sm font-bold text-slate-400">No patients linked yet</p>
+                                </div>
+                            )}
 
                             <div className="space-y-3">
                                 {[
@@ -909,52 +899,66 @@ export default function DoctorDashboard({ user, initialData }: Props) {
                         </div>
                     </div>
 
-                    <div className="h-64 w-full flex items-center justify-center">
+                    <div className="h-64 w-full">
                         <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-                            <RadarChart cx="50%" cy="50%" outerRadius="75%" data={radarCareData}>
-                                <PolarGrid stroke="#e2e8f0" />
-                                <PolarAngleAxis dataKey="subject" stroke="#64748b" fontSize={11} fontWeight={700} />
-                                <PolarRadiusAxis angle={30} domain={[0, 100]} stroke="#cbd5e1" fontSize={10} />
-                                <Radar name="Care Coverage" dataKey="score" stroke="#0d9488" fill="#0d9488" fillOpacity={0.4} />
+                            <BarChart data={radarCareData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                                <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
+                                <XAxis dataKey="subject" stroke="#64748b" fontSize={11} fontWeight={700} tickLine={false} axisLine={false} />
+                                <YAxis domain={[0, 100]} stroke="#94a3b8" fontSize={11} tickLine={false} axisLine={false} />
                                 <Tooltip contentStyle={tooltipStyle} />
-                            </RadarChart>
+                                <Bar dataKey="score" name="Care Coverage" fill="#0d9488" radius={[8, 8, 0, 0]} barSize={32} />
+                            </BarChart>
                         </ResponsiveContainer>
                     </div>
                 </div>
 
-                {/* Chart 4: NEW Composed Dual-Axis Chart (Bar + Target Rate Line Overlay) */}
-                <div className="bg-white rounded-3xl border border-slate-100 p-6 shadow-sm">
-                    <div className="flex items-center justify-between mb-2">
+                {/* Card 4: Patients on target */}
+                <div className="bg-white rounded-3xl border border-slate-100 p-6 shadow-sm flex flex-col">
+                    <div className="flex items-center justify-between mb-4">
                         <div>
                             <h2 className="text-base font-black text-slate-900 flex items-center gap-2">
                                 <Layers className="w-4 h-4 text-sky-600" />
-                                Consultations vs Biomarker Target Compliance
+                                Patients on target
                             </h2>
-                            <p className="text-xs font-semibold text-slate-400 mt-0.5">Dual-axis view of consultation volume and biomarker target %</p>
+                            <p className="text-xs font-semibold text-slate-400 mt-0.5">Latest monthly biomarker target compliance</p>
                         </div>
-                        <div className="flex items-center gap-3 text-[11px] font-bold">
-                            <span className="text-teal-700 flex items-center gap-1">
-                                <span className="w-2.5 h-2.5 rounded-sm bg-teal-600" /> Consultations
+                        {latestCompliance && (
+                            <span className="px-3 py-1 rounded-full bg-slate-100 text-slate-700 text-xs font-bold">
+                                {latestCompliance.month}
                             </span>
-                            <span className="text-amber-700 flex items-center gap-1">
-                                <span className="w-2.5 h-2.5 rounded-full bg-amber-500" /> Target %
-                            </span>
-                        </div>
+                        )}
                     </div>
 
-                    <div className="h-64 w-full">
-                        <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-                            <ComposedChart data={composedTrendData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                                <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
-                                <XAxis dataKey="month" stroke="#94a3b8" fontSize={11} fontWeight={700} tickLine={false} axisLine={false} />
-                                <YAxis yAxisId="left" stroke="#94a3b8" fontSize={11} tickLine={false} axisLine={false} />
-                                <YAxis yAxisId="right" orientation="right" stroke="#d97706" fontSize={11} tickLine={false} axisLine={false} domain={[0, 100]} />
-                                <Tooltip contentStyle={tooltipStyle} />
-                                <Bar yAxisId="left" dataKey="Consultations" fill="#0d9488" radius={[8, 8, 0, 0]} barSize={28} />
-                                <Line yAxisId="right" type="monotone" dataKey="BiomarkerTargetRate" stroke="#f59e0b" strokeWidth={3} dot={{ r: 4, fill: "#f59e0b" }} />
-                            </ComposedChart>
-                        </ResponsiveContainer>
-                    </div>
+                    {monthlyCompliance.length > 0 ? (
+                        <div>
+                            <div className="flex items-baseline justify-between mb-3">
+                                <p className="text-2xl font-black text-slate-900 tracking-tight">
+                                    {latestCompliance!.onTarget} of {latestCompliance!.total}{" "}
+                                    <span className="text-teal-600">({latestCompliance!.pct}%)</span>
+                                </p>
+                                {complianceDelta !== null && (
+                                    <span className={`text-xs font-bold ${complianceDelta >= 0 ? "text-emerald-600" : "text-rose-600"}`}>
+                                        {complianceDelta >= 0 ? `+${complianceDelta}` : complianceDelta} pts vs {prevCompliance?.month}
+                                    </span>
+                                )}
+                            </div>
+                            <div className="h-52 w-full">
+                                <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                                    <LineChart data={monthlyCompliance} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                                        <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
+                                        <XAxis dataKey="month" stroke="#94a3b8" fontSize={11} fontWeight={700} tickLine={false} axisLine={false} />
+                                        <YAxis domain={[0, 100]} stroke="#94a3b8" fontSize={11} tickLine={false} axisLine={false} unit="%" />
+                                        <Tooltip contentStyle={tooltipStyle} formatter={(val: any) => [`${val}%`, "On Target"]} />
+                                        <Line type="monotone" dataKey="pct" stroke="#0d9488" strokeWidth={3} dot={{ r: 4, fill: "#0d9488" }} />
+                                    </LineChart>
+                                </ResponsiveContainer>
+                            </div>
+                        </div>
+                    ) : (
+                        <div className="h-52 flex items-center justify-center rounded-2xl bg-slate-50 border border-dashed border-slate-200">
+                            <p className="text-sm font-bold text-slate-400">No data yet</p>
+                        </div>
+                    )}
                 </div>
 
             </div>
@@ -991,7 +995,8 @@ export default function DoctorDashboard({ user, initialData }: Props) {
                         </div>
                     </div>
 
-                    {/* Chart 6: NEW Horizontal Stage Progression Bar Chart */}
+                    {/* Chart 6: NEW Horizontal Stage Progression Bar Chart (Oncology only) */}
+                    {isOncologyDoctor && (
                     <div className="bg-white rounded-3xl border border-slate-100 p-6 shadow-sm">
                         <div className="flex items-center justify-between mb-4">
                             <div>
@@ -1016,14 +1021,15 @@ export default function DoctorDashboard({ user, initialData }: Props) {
                             </ResponsiveContainer>
                         </div>
                     </div>
+                    )}
 
                 </div>
 
                 {/* Right 1/3: Vital Target Gauges & Age Demographics */}
-                <div className="space-y-6">
+                <div className="flex flex-col gap-6">
 
                     {/* Chart 7: Vital & Biomarker Target Compliance */}
-                    <div className="bg-white rounded-3xl border border-slate-100 p-6 shadow-sm">
+                    <div className={`bg-white rounded-3xl border border-slate-100 p-6 shadow-sm flex flex-col ${!isOncologyDoctor ? 'flex-1' : ''}`}>
                         <h3 className="text-base font-black text-slate-900 mb-1">Vital &amp; Target Compliance</h3>
                         <p className="text-xs font-semibold text-slate-400 mb-5">Target compliance rate across patient vitals</p>
 
@@ -1032,17 +1038,22 @@ export default function DoctorDashboard({ user, initialData }: Props) {
                                 <div key={v.name} className="space-y-1.5">
                                     <div className="flex justify-between text-xs font-bold text-slate-700">
                                         <span>{v.name}</span>
-                                        <span className="font-black text-slate-900">{v.pct}%</span>
+                                        {v.pct === null ? (
+                                            <span className="text-slate-400">No data yet</span>
+                                        ) : (
+                                            <span className="font-black text-slate-900">{v.met} of {v.total} ({v.pct}%)</span>
+                                        )}
                                     </div>
                                     <div className="h-3 w-full bg-slate-100 rounded-full overflow-hidden">
-                                        <div className="h-full rounded-full transition-all duration-500" style={{ width: `${v.pct}%`, backgroundColor: v.fill }} />
+                                        <div className="h-full rounded-full transition-all duration-500" style={{ width: `${v.pct ?? 0}%`, backgroundColor: v.fill }} />
                                     </div>
                                 </div>
                             ))}
                         </div>
                     </div>
 
-                    {/* Chart 8: Demographics (Age Brackets) */}
+                    {/* Chart 8: Demographics (Age Brackets - Oncology only) */}
+                    {isOncologyDoctor && (
                     <div className="bg-white rounded-3xl border border-slate-100 p-6 shadow-sm">
                         <h3 className="text-base font-black text-slate-900 mb-1">Age Demographics</h3>
                         <p className="text-xs font-semibold text-slate-400 mb-5">Cohort distribution by age bracket</p>
@@ -1061,6 +1072,7 @@ export default function DoctorDashboard({ user, initialData }: Props) {
                             ))}
                         </div>
                     </div>
+                    )}
 
                 </div>
 

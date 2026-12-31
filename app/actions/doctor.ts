@@ -165,6 +165,7 @@ export async function getDoctorDashboardStats() {
                 { label: "Clinical Time Today", value: `${hoursLogged}h`, trend: "Encounter Active", trendDir: "up" }
             ],
             patients: clinicPatients,
+            specialization: doctor.specialization || null,
             upcomingAppointments: upcomingAppointments.filter(appointment => appointment.eventDate >= now && appointment.status !== 'cancelled').slice(0, 12),
         };
 
