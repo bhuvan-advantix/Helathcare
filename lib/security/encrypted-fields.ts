@@ -41,6 +41,15 @@ export function hashLookupValue(value: string | null | undefined): string | null
     return createHmacSha256(normalized);
 }
 
+export function hashEmail(value: string): string {
+    return createHmacSha256(`pharmacy-email:v1:${value.trim().toLowerCase()}`);
+}
+
+export function hashMedicineName(value: string): string {
+    const normalized = value.trim().toLowerCase().replace(/\s+/g, ' ');
+    return createHmacSha256(`pharmacy-medicine:v1:${normalized}`);
+}
+
 function createHmacSha256(value: string): string {
     return createHmac('sha256', fieldKey()).update(value).digest('hex');
 }

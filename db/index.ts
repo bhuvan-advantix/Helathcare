@@ -14,6 +14,76 @@ const client = createClient({
 
 export const db = drizzle(client, { schema });
 
+let pharmacySchemaEnsured = false;
+
+export async function ensurePharmacySchema() {
+    if (pharmacySchemaEnsured) return;
+    await client.execute(`CREATE TABLE IF NOT EXISTS pharmacy_accounts (
+        id TEXT PRIMARY KEY NOT NULL,
+        pharmacy_name TEXT NOT NULL,
+        contact_name TEXT NOT NULL,
+        email TEXT NOT NULL UNIQUE,
+        email_hash TEXT,
+        password TEXT NOT NULL,
+        phone TEXT NOT NULL,
+        address TEXT NOT NULL,
+        city TEXT NOT NULL,
+        license_number TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',
+        reviewed_at INTEGER,
+        created_at INTEGER
+    )`);
+    await client.execute(`CREATE INDEX IF NOT EXISTS pharmacy_accounts_status_idx ON pharmacy_accounts(status)`);
+    await client.execute(`CREATE INDEX IF NOT EXISTS pharmacy_accounts_city_status_idx ON pharmacy_accounts(city, status)`);
+    const accountColumns = await client.execute("PRAGMA table_info('pharmacy_accounts')");
+    if (!accountColumns.rows.some(row => String((row as Record<string, unknown>).name) === 'email_hash')) {
+        await client.execute('ALTER TABLE pharmacy_accounts ADD COLUMN email_hash TEXT');
+    }
+    await client.execute('CREATE UNIQUE INDEX IF NOT EXISTS pharmacy_accounts_email_hash_unique ON pharmacy_accounts(email_hash)');
+    await client.execute(`CREATE TABLE IF NOT EXISTS pharmacy_stock_lots (
+        id TEXT PRIMARY KEY NOT NULL,
+        pharmacy_id TEXT NOT NULL REFERENCES pharmacy_accounts(id) ON DELETE CASCADE,
+        medicine_name TEXT NOT NULL,
+        medicine_name_hash TEXT,
+        strength TEXT NOT NULL DEFAULT '',
+        form TEXT NOT NULL DEFAULT '',
+        batch_number TEXT NOT NULL,
+        expiry_date TEXT NOT NULL DEFAULT '',
+        quantity INTEGER NOT NULL DEFAULT 0 CHECK(quantity >= 0),
+        updated_at INTEGER,
+        UNIQUE(pharmacy_id, medicine_name, strength, form, batch_number, expiry_date)
+    )`);
+    const stockColumns = await client.execute("PRAGMA table_info('pharmacy_stock_lots')");
+    const existingStockColumns = new Set(stockColumns.rows.map(row => String((row as Record<string, unknown>).name)));
+    if (!existingStockColumns.has('medicine_name_hash')) await client.execute('ALTER TABLE pharmacy_stock_lots ADD COLUMN medicine_name_hash TEXT');
+    if (!existingStockColumns.has('medicine_code_system')) await client.execute('ALTER TABLE pharmacy_stock_lots ADD COLUMN medicine_code_system TEXT');
+    if (!existingStockColumns.has('medicine_code')) await client.execute('ALTER TABLE pharmacy_stock_lots ADD COLUMN medicine_code TEXT');
+    await client.execute(`CREATE INDEX IF NOT EXISTS pharmacy_stock_lots_medicine_idx ON pharmacy_stock_lots(medicine_name, strength, form, expiry_date)`);
+    await client.execute(`CREATE INDEX IF NOT EXISTS pharmacy_stock_lots_code_idx ON pharmacy_stock_lots(medicine_code_system, medicine_code, strength, form, expiry_date)`);
+    await client.execute(`CREATE INDEX IF NOT EXISTS pharmacy_stock_lots_name_hash_idx ON pharmacy_stock_lots(pharmacy_id, medicine_name_hash, strength, form, batch_number, expiry_date)`);
+    await client.execute(`CREATE TABLE IF NOT EXISTS pharmacy_stock_audit (
+        id TEXT PRIMARY KEY NOT NULL,
+        pharmacy_id TEXT NOT NULL,
+        actor_pharmacy_id TEXT NOT NULL,
+        stock_lot_id TEXT,
+        action TEXT NOT NULL,
+        medicine_name TEXT NOT NULL,
+        medicine_code_system TEXT,
+        medicine_code TEXT,
+        strength TEXT NOT NULL DEFAULT '',
+        form TEXT NOT NULL DEFAULT '',
+        batch_number TEXT NOT NULL DEFAULT '',
+        expiry_date TEXT NOT NULL DEFAULT '',
+        quantity_before INTEGER,
+        quantity_after INTEGER,
+        quantity_delta INTEGER,
+        event_at INTEGER
+    )`);
+    await client.execute('CREATE INDEX IF NOT EXISTS pharmacy_stock_audit_pharmacy_time_idx ON pharmacy_stock_audit(pharmacy_id, event_at)');
+    await client.execute('CREATE INDEX IF NOT EXISTS pharmacy_stock_audit_lot_time_idx ON pharmacy_stock_audit(stock_lot_id, event_at)');
+    pharmacySchemaEnsured = true;
+}
+
 
 let labReportsSchemaEnsured = false;
 

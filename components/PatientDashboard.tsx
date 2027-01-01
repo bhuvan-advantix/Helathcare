@@ -37,6 +37,7 @@ import {
     Tablet,
     Contact,
     MapPin,
+    Search,
     Sparkles,
     Plus,
     Ban,
@@ -1946,13 +1947,18 @@ export default function PatientDashboard({ data }: DashboardProps) {
                             >
                                 <div className="flex justify-between items-center mb-6 gap-4">
                                     <h2 className="text-xl font-bold text-slate-900 leading-tight">Current Medications</h2>
-                                    <button
-                                        onClick={() => setShowAddMedication(true)}
-                                        className="px-4 py-2 bg-teal-50 text-teal-700 rounded-xl hover:bg-teal-100 transition-colors flex items-center gap-2 text-sm font-bold whitespace-nowrap shadow-sm border border-teal-100"
-                                    >
-                                        <Plus className="w-4 h-4" />
-                                        Add New
-                                    </button>
+                                    <div className="flex flex-wrap justify-end gap-2">
+                                        <Link href="/pharmacies" className="px-3 py-2 bg-teal-50 text-teal-700 rounded-xl hover:bg-teal-100 transition-colors flex items-center gap-2 text-xs sm:text-sm font-bold whitespace-nowrap border border-teal-100">
+                                            <Search className="w-4 h-4" /> Find at pharmacies
+                                        </Link>
+                                        <button
+                                            onClick={() => setShowAddMedication(true)}
+                                            className="px-3 sm:px-4 py-2 bg-teal-50 text-teal-700 rounded-xl hover:bg-teal-100 transition-colors flex items-center gap-2 text-xs sm:text-sm font-bold whitespace-nowrap shadow-sm border border-teal-100"
+                                        >
+                                            <Plus className="w-4 h-4" />
+                                            Add New
+                                        </button>
+                                    </div>
                                 </div>
 
                                 <div className="space-y-4 max-h-[300px] overflow-y-auto pr-2 custom-scrollbar">

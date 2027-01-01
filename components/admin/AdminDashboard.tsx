@@ -21,13 +21,14 @@ import {
     createStaffAccountAction, toggleStaffAccountAction, getAllStaffAccounts
 } from '@/app/actions/staff';
 import { useRouter } from 'next/navigation';
+import { reviewPharmacyApplication } from '@/app/actions/pharmacy';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface AdminData {
     stats: { patientCount: number; doctorCount: number; pendingDoctors: number; bannedUsers: number; openTickets: number; labCount: number; totalMeds: number; totalLabReports: number; staffCount: number; };
     interoperabilityStandard: string;
     interoperabilityOptions: Array<{ id: string; label: string }>;
-    doctors: any[]; patients: any[]; tickets: any[]; labs: any[]; staff: any[];
+    doctors: any[]; patients: any[]; tickets: any[]; labs: any[]; staff: any[]; pharmacies: any[];
 }
 
 // ─── Confirm Popup ─────────────────────────────────────────────────────────────
@@ -529,6 +530,7 @@ export default function AdminDashboard({ data }: { data: AdminData }) {
         { id: 'patients', label: 'Patients', icon: Users },
         { id: 'tickets', label: 'Tickets', count: data.stats.openTickets, icon: TicketCheck },
         { id: 'labs', label: 'Lab Accounts', icon: FlaskConical },
+        { id: 'pharmacies', label: 'Pharmacies', count: data.pharmacies.filter((p: any) => p.status === 'pending').length, icon: Pill },
         { id: 'staff', label: 'Staff Accounts', icon: ShieldCheck },
         { id: 'settings', label: 'Standards', icon: Settings },
     ];
@@ -652,6 +654,42 @@ export default function AdminDashboard({ data }: { data: AdminData }) {
                                 {data.labs.map((lab: any) => <LabAccountRow key={lab.id} lab={lab} refresh={refresh} />)}
                             </div>
                         )}
+                    </div>
+                )}
+
+                {activeTab === 'pharmacies' && (
+                    <div className="space-y-4">
+                        <div>
+                            <h2 className="text-2xl font-black text-slate-900">Pharmacy applications</h2>
+                            <p className="text-slate-500 text-sm">Review pharmacy details before enabling public stock availability.</p>
+                        </div>
+                        {data.pharmacies.length === 0 ? (
+                            <div className="rounded-2xl border-2 border-slate-100 bg-white p-12 text-center">
+                                <Pill className="mx-auto mb-3 h-12 w-12 text-slate-200" />
+                                <p className="font-bold text-slate-500">No pharmacy applications yet.</p>
+                            </div>
+                        ) : data.pharmacies.map((pharmacy: any) => (
+                            <div key={pharmacy.id} className="rounded-2xl border-2 border-slate-100 bg-white p-4 shadow-sm sm:p-5">
+                                <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                                    <div className="min-w-0">
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <h3 className="font-black text-slate-900">{pharmacy.pharmacyName}</h3>
+                                            <Badge status={pharmacy.status} />
+                                        </div>
+                                        <p className="mt-1 text-sm font-semibold text-slate-600">{pharmacy.contactName} · {pharmacy.city}</p>
+                                        <p className="mt-1 text-xs text-slate-500">{pharmacy.email} · {pharmacy.phone}</p>
+                                        <p className="mt-1 text-xs text-slate-500">{pharmacy.address}</p>
+                                        <p className="mt-2 text-xs font-bold text-slate-600">License: {pharmacy.licenseNumber}</p>
+                                    </div>
+                                    <div className="flex shrink-0 flex-wrap gap-2">
+                                        {pharmacy.status !== 'approved' && <button onClick={() => startTransition(async () => { const r = await reviewPharmacyApplication(pharmacy.id, 'approved'); if (!r.success) alert(r.error); else refresh(); })} disabled={isPending} className="rounded-xl bg-emerald-600 px-3 py-2 text-xs font-black text-white hover:bg-emerald-700 disabled:opacity-50">Approve</button>}
+                                        {pharmacy.status !== 'rejected' && pharmacy.status !== 'approved' && <button onClick={() => startTransition(async () => { const r = await reviewPharmacyApplication(pharmacy.id, 'rejected'); if (!r.success) alert(r.error); else refresh(); })} disabled={isPending} className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-black text-rose-700 hover:bg-rose-100 disabled:opacity-50">Reject</button>}
+                                        {pharmacy.status === 'approved' && <button onClick={() => startTransition(async () => { const r = await reviewPharmacyApplication(pharmacy.id, 'disabled'); if (!r.success) alert(r.error); else refresh(); })} disabled={isPending} className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-black text-rose-700 hover:bg-rose-100 disabled:opacity-50">Disable</button>}
+                                        {pharmacy.status === 'disabled' && <button onClick={() => startTransition(async () => { const r = await reviewPharmacyApplication(pharmacy.id, 'approved'); if (!r.success) alert(r.error); else refresh(); })} disabled={isPending} className="rounded-xl bg-emerald-600 px-3 py-2 text-xs font-black text-white hover:bg-emerald-700 disabled:opacity-50">Re-enable</button>}
+                                    </div>
+                                </div>
+                            </div>
+                        ))}
                     </div>
                 )}
 

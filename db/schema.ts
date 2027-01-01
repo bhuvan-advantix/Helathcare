@@ -369,6 +369,69 @@ export const labAccounts = sqliteTable('lab_accounts', {
 });
 
 // Staff Accounts (Front Desk / Nurse) — Separate login system, created by Admin
+// Pharmacy partner accounts and stock listings. These remain internal tables until FHIR mapping is added.
+export const pharmacyAccounts = sqliteTable('pharmacy_accounts', {
+    id: text('id').primaryKey().$defaultFn(() => uuidv4()),
+    pharmacyName: encryptedText('pharmacy_name').notNull(),
+    contactName: encryptedText('contact_name').notNull(),
+    email: encryptedText('email').notNull(),
+    emailHash: text('email_hash'),
+    password: text('password').notNull(),
+    phone: encryptedText('phone').notNull(),
+    address: encryptedText('address').notNull(),
+    city: text('city').notNull(),
+    licenseNumber: encryptedText('license_number').notNull(),
+    status: text('status').notNull().default('pending'),
+    reviewedAt: integer('reviewed_at', { mode: 'timestamp' }),
+    createdAt: integer('created_at', { mode: 'timestamp' }).$defaultFn(() => new Date()),
+}, (t) => ({
+    statusIndex: index('pharmacy_accounts_status_idx').on(t.status),
+    cityStatusIndex: index('pharmacy_accounts_city_status_idx').on(t.city, t.status),
+    emailHashUnique: uniqueIndex('pharmacy_accounts_email_hash_unique').on(t.emailHash),
+}));
+
+export const pharmacyStock = sqliteTable('pharmacy_stock_lots', {
+    id: text('id').primaryKey().$defaultFn(() => uuidv4()),
+    pharmacyId: text('pharmacy_id').notNull().references(() => pharmacyAccounts.id, { onDelete: 'cascade' }),
+    medicineName: encryptedText('medicine_name').notNull(),
+    medicineNameHash: text('medicine_name_hash'),
+    medicineCodeSystem: text('medicine_code_system'),
+    medicineCode: text('medicine_code'),
+    strength: text('strength').notNull().default(''),
+    form: text('form').notNull().default(''),
+    batchNumber: text('batch_number').notNull(),
+    expiryDate: text('expiry_date').notNull().default(''),
+    quantity: integer('quantity').notNull().default(0),
+    updatedAt: integer('updated_at', { mode: 'timestamp' }).$defaultFn(() => new Date()),
+}, (t) => ({
+    pharmacyMedicineBatchUnique: uniqueIndex('pharmacy_stock_lots_pharmacy_medicine_batch_unique').on(t.pharmacyId, t.medicineName, t.strength, t.form, t.batchNumber, t.expiryDate),
+    medicineIndex: index('pharmacy_stock_lots_medicine_idx').on(t.medicineName, t.strength, t.form, t.expiryDate),
+    medicineCodeIndex: index('pharmacy_stock_lots_code_idx').on(t.medicineCodeSystem, t.medicineCode, t.strength, t.form, t.expiryDate),
+    medicineNameHashIndex: index('pharmacy_stock_lots_name_hash_idx').on(t.pharmacyId, t.medicineNameHash, t.strength, t.form, t.batchNumber, t.expiryDate),
+}));
+
+export const pharmacyStockAudit = sqliteTable('pharmacy_stock_audit', {
+    id: text('id').primaryKey().$defaultFn(() => uuidv4()),
+    pharmacyId: text('pharmacy_id').notNull(),
+    actorPharmacyId: text('actor_pharmacy_id').notNull(),
+    stockLotId: text('stock_lot_id'),
+    action: text('action').notNull(),
+    medicineName: encryptedText('medicine_name').notNull(),
+    medicineCodeSystem: text('medicine_code_system'),
+    medicineCode: text('medicine_code'),
+    strength: text('strength').notNull().default(''),
+    form: text('form').notNull().default(''),
+    batchNumber: text('batch_number').notNull().default(''),
+    expiryDate: text('expiry_date').notNull().default(''),
+    quantityBefore: integer('quantity_before'),
+    quantityAfter: integer('quantity_after'),
+    quantityDelta: integer('quantity_delta'),
+    eventAt: integer('event_at', { mode: 'timestamp' }).$defaultFn(() => new Date()),
+}, (t) => ({
+    pharmacyTimeIndex: index('pharmacy_stock_audit_pharmacy_time_idx').on(t.pharmacyId, t.eventAt),
+    lotTimeIndex: index('pharmacy_stock_audit_lot_time_idx').on(t.stockLotId, t.eventAt),
+}));
+
 export const staffAccounts = sqliteTable('staff_accounts', {
     id: text('id').primaryKey().$defaultFn(() => uuidv4()),
     staffName: text('staff_name').notNull(),   // Full name of the staff member

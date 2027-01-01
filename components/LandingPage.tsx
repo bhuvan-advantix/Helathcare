@@ -451,6 +451,7 @@ function Footer() {
                     {/* Right: Links */}
                     <div className="flex flex-col md:flex-row items-center gap-6">
                         <nav className="flex items-center gap-6 text-sm font-medium text-slate-500">
+                            <Link href="/pharmacy" className="hover:text-primary transition-colors">Pharmacy partners</Link>
                             <Link href="/privacy" className="hover:text-primary transition-colors">Privacy</Link>
                             <Link href="/terms" className="hover:text-primary transition-colors">Terms</Link>
                         </nav>

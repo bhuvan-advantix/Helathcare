@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
-type SessionKind = 'admin' | 'lab' | 'staff';
+type SessionKind = 'admin' | 'lab' | 'staff' | 'pharmacy';
 type SessionPayload = { sub: string; kind: SessionKind; exp: number; nonce: string };
 
 function secret(): Buffer {

@@ -17,6 +17,13 @@
     { "idx": 12, "version": "6", "when": 1798588812000, "tag": "0012_patient_payload_keys", "breakpoints": true },
     { "idx": 13, "version": "6", "when": 1798588813000, "tag": "0013_remove_legacy_patient_summaries", "breakpoints": true },
     { "idx": 14, "version": "6", "when": 1798588814000, "tag": "0014_schema_baseline", "breakpoints": true },
-    { "idx": 15, "version": "6", "when": 1798588815000, "tag": "0015_consent_artifact_link_integrity", "breakpoints": true }
+    { "idx": 15, "version": "6", "when": 1798588815000, "tag": "0015_consent_artifact_link_integrity", "breakpoints": true },
+    { "idx": 16, "version": "6", "when": 1798588816000, "tag": "0016_pharmacy_availability", "breakpoints": true },
+    { "idx": 17, "version": "6", "when": 1798588817000, "tag": "0017_pharmacy_stock_batches", "breakpoints": true },
+    { "idx": 18, "version": "6", "when": 1798588818000, "tag": "0018_remove_legacy_pharmacy_stock", "breakpoints": true },
+    { "idx": 19, "version": "6", "when": 1798588819000, "tag": "0019_pharmacy_hardening", "breakpoints": true },
+    { "idx": 20, "version": "6", "when": 1798588820000, "tag": "0020_pharmacy_audit_append_only", "breakpoints": true },
+    { "idx": 21, "version": "6", "when": 1798588821000, "tag": "0021_pharmacy_stock_audit_snapshot", "breakpoints": true },
+    { "idx": 22, "version": "6", "when": 1798588822000, "tag": "0022_pharmacy_medicine_name_hash", "breakpoints": true }
   ]
 }
