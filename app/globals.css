@@ -149,3 +149,23 @@ img[alt*="Niraiva"] {
 .animate-pulse-mic {
   animation: pulseMic 1.2s ease-in-out infinite;
 }
+
+/* ── 3D Doctor Report Drawer: lift up from between files, then tilt bottom forward ── */
+@keyframes filePullAndTilt {
+  0% {
+    opacity: 0;
+    transform: translateY(18px) rotateX(22deg) scale(0.97);
+  }
+  45% {
+    opacity: 1;
+    transform: translateY(-26px) rotateX(16deg) scale(1.01);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(-22px) rotateX(-10deg) scale(1.03);
+  }
+}
+
+.animate-file-pull {
+  animation: filePullAndTilt 560ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
