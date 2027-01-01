@@ -108,18 +108,18 @@ export default function AIEarlyDetectionCard({ data, patientName = "Patient", is
                         className="bg-white rounded-3xl border border-slate-200/80 shadow-lg overflow-hidden"
                     >
                         {/* Header */}
-                        <div className="bg-slate-900 px-6 py-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 relative overflow-hidden">
-                            <div className="absolute inset-0 bg-gradient-to-r from-teal-900/30 to-transparent pointer-events-none" />
+                        <div className="bg-gradient-to-r from-teal-600 via-teal-500 to-gray-950 px-6 py-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 relative overflow-hidden">
+                            <div className="absolute inset-0 bg-gradient-to-r from-white/10 to-transparent pointer-events-none" />
                             <div className="flex items-center gap-3 z-10">
-                                <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-teal-500 to-emerald-400 flex items-center justify-center shadow-lg shrink-0">
+                                <div className="w-10 h-10 rounded-2xl bg-white/20 border border-white/30 flex items-center justify-center shadow-lg shrink-0">
                                     <Sparkles className="w-5 h-5 text-white" />
                                 </div>
                                 <div>
                                     <h3 className="text-base font-black text-white tracking-tight flex items-center gap-2">
                                         Niraiva AI — Early Disease Detection
                                     </h3>
-                                    <p className="text-xs text-slate-400 mt-0.5">
-                                        Biomarker screening for <span className="text-teal-300 font-semibold">{patientName}</span>
+                                    <p className="text-xs text-teal-50 mt-0.5">
+                                        Biomarker screening for <span className="text-white font-bold">{patientName}</span>
                                     </p>
                                 </div>
                             </div>

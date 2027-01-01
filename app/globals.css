@@ -169,3 +169,17 @@ img[alt*="Niraiva"] {
 .animate-file-pull {
   animation: filePullAndTilt 560ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
+
+/* ── Subtle breathing float for top action cards ── */
+@keyframes cardBreathe {
+  0%, 100% { transform: translateY(0px); }
+  50%      { transform: translateY(-4px); }
+}
+
+.animate-card-breathe {
+  animation: cardBreathe 4s ease-in-out infinite;
+}
+
+.animate-card-breathe:hover {
+  animation: none;
+}

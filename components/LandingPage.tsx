@@ -1,5 +1,7 @@
 "use client";
 
+import FeaturesOrbital3D from '@/components/FeaturesOrbital3D';
+
 import React, { useState, useEffect, ReactNode } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
@@ -232,17 +234,7 @@ function Features() {
                     </p>
                 </div>
 
-                <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-8">
-                    {features.map((feature, idx) => (
-                        <div key={idx} className="p-8 rounded-[2rem] border border-slate-100 bg-white hover:border-primary/30 hover:shadow-xl hover:shadow-primary/10 transition-all duration-300 group cursor-default">
-                            <div className="w-12 h-12 rounded-2xl bg-white border border-slate-100 text-primary flex items-center justify-center mb-6 group-hover:bg-primary group-hover:text-white group-hover:border-primary transition-all duration-300 shadow-sm">
-                                {feature.icon}
-                            </div>
-                            <h3 className="text-xl font-bold text-slate-900 mb-3 group-hover:text-primary transition-colors">{feature.title}</h3>
-                            <p className="text-slate-500 leading-relaxed text-sm md:text-base">{feature.description}</p>
-                        </div>
-                    ))}
-                </div>
+                <FeaturesOrbital3D features={features} />
             </div>
         </section>
     )

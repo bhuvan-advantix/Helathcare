@@ -7,7 +7,7 @@ import { eq, desc } from "drizzle-orm";
 import DoctorNavbar from "@/components/doctor/DoctorNavbar";
 import Footer from "@/components/Footer";
 import DoctorPatientProfileView from "@/components/doctor/DoctorPatientProfileView";
-import ConsentRequestPanel from "@/components/ConsentRequestPanel";
+import FloatingActionCards from "@/components/doctor/3d/FloatingActionCards";
 import { autoStopExpiredMedications } from "@/app/actions/medications";
 import { getDiagnosticsForPatient } from "@/app/actions/diagnostic";
 import { getHealthHistory } from "@/app/actions/labReports";
@@ -192,7 +192,11 @@ export default async function PatientPage({ params }: { params: Promise<{ id: st
         <div className="min-h-screen bg-[#F7F9FA] flex flex-col">
             <DoctorNavbar user={session.user} />
             <main className="flex-grow pt-28 pb-12 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto w-full">
-                <ConsentRequestPanel patientId={patient.id} />
+                <FloatingActionCards
+                    patientId={patient.id}
+                    patient={{ ...user, ...patient }}
+                    age={patient.age}
+                />
                 <DoctorPatientProfileView
                     patient={{
                         ...user,

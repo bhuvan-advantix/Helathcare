@@ -11,6 +11,9 @@ import {
 import { deleteLabReport } from '@/app/actions/labReports';
 import DoctorReportDrawer3D from '@/components/doctor/3d/DoctorReportDrawer3D';
 import ConsultationOrbitalRing3D from '@/components/doctor/3d/ConsultationOrbitalRing3D';
+import FloatingStickyNotes from '@/components/doctor/3d/FloatingStickyNotes';
+import SideFileTags from '@/components/doctor/3d/SideFileTags';
+import MedicationsOrbital3D from '@/components/doctor/3d/MedicationsOrbital3D';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -238,125 +241,6 @@ export default function DoctorPatientProfileView({
         <div className="min-h-screen bg-slate-50/50 pb-20 font-sans">
             <div className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-8 space-y-4 sm:space-y-6 animate-in fade-in duration-500">
 
-                {/* ── Patient Header Card ── */}
-                <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden relative">
-                    <div className="absolute top-0 right-0 w-40 h-40 sm:w-64 sm:h-64 bg-gradient-to-br from-teal-50 to-transparent rounded-bl-full -mr-12 -mt-12 sm:-mr-20 sm:-mt-20 opacity-60 z-0 pointer-events-none" />
-
-                    <div className="p-4 sm:p-6 md:p-8 relative z-10">
-
-                        {/* Top: avatar + info + button */}
-                        <div className="flex items-start gap-3 sm:gap-6">
-                            {/* Avatar */}
-                            <div className="flex-shrink-0">
-                                <div className="relative w-16 h-16 sm:w-24 sm:h-24 md:w-32 md:h-32 rounded-xl sm:rounded-2xl overflow-hidden border-2 sm:border-4 border-white shadow-md bg-slate-100">
-                                    {patient.image ? (
-                                        <Image src={patient.image} alt={patient.name} fill className="object-cover" />
-                                    ) : (
-                                        <div className="w-full h-full flex items-center justify-center bg-teal-50">
-                                            <User className="w-7 h-7 sm:w-10 sm:h-10 md:w-12 md:h-12 text-teal-600" />
-                                        </div>
-                                    )}
-                                </div>
-                            </div>
-
-                            {/* Name + badges + CTA */}
-                            <div className="flex-1 min-w-0">
-                                <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2 sm:gap-4">
-                                    <div className="min-w-0">
-                                        <h1 className="text-lg sm:text-2xl md:text-3xl font-black text-slate-900 leading-tight truncate">{patient.name}</h1>
-                                        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 mt-1.5 sm:mt-2">
-                                            <span className="inline-flex items-center gap-1 px-2 py-1 bg-teal-50 text-teal-800 rounded-lg border border-teal-200 font-bold text-[10px] sm:text-xs">
-                                                <span className="opacity-60 uppercase tracking-wider text-[9px]">ID:</span>
-                                                {patient.customId || 'N/A'}
-                                            </span>
-                                            <span className="inline-flex items-center gap-1 px-2 py-1 bg-indigo-50 text-indigo-800 rounded-lg border border-indigo-200 font-bold text-[10px] sm:text-xs capitalize">
-                                                <span className="opacity-60 uppercase tracking-wider text-[9px]">Gender:</span>
-                                                {patient.gender}
-                                            </span>
-                                             {patient.bloodGroup && (
-                                                <span className="inline-flex items-center gap-1 px-2 py-1 bg-red-50 text-red-800 rounded-lg border border-red-200 font-bold text-[10px] sm:text-xs">
-                                                    <span className="opacity-60 uppercase tracking-wider text-[9px]">Blood:</span>
-                                                    {patient.bloodGroup}
-                                                </span>
-                                            )}
-                                        </div>
-                                    </div>
-                                    {hasFollowUp ? (
-                                        <Link
-                                            href={`/doctor/consultation/${patient.id}`}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            className="inline-flex items-center justify-center gap-2 px-4 py-2 sm:px-5 sm:py-3 bg-teal-600 hover:bg-teal-700 text-white font-bold rounded-xl shadow-md shadow-teal-200 transition-all hover:-translate-y-0.5 text-xs sm:text-sm shrink-0 w-full sm:w-auto mt-1 sm:mt-0"
-                                        >
-                                            <Calendar className="w-4 h-4" />
-                                            Start Follow-up Consultation
-                                        </Link>
-                                    ) : (
-                                        <Link
-                                            href={`/doctor/consultation/${patient.id}`}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            className="inline-flex items-center justify-center gap-2 px-4 py-2 sm:px-5 sm:py-3 bg-teal-600 hover:bg-teal-700 text-white font-bold rounded-xl shadow-md shadow-teal-200 transition-all hover:-translate-y-0.5 text-xs sm:text-sm shrink-0 w-full sm:w-auto mt-1 sm:mt-0"
-                                        >
-                                            <Stethoscope className="w-4 h-4" />
-                                            Start Consultation
-                                        </Link>
-                                    )}
-                                </div>
-                            </div>
-                        </div>
-
-                        <div className="h-px bg-slate-100 w-full my-3 sm:my-4" />
-
-                        {/* Details Grid */}
-                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-3 sm:gap-x-6 gap-y-3 sm:gap-y-5 bg-slate-50/80 p-3 sm:p-5 rounded-xl sm:rounded-2xl border border-slate-100">
-                            {[
-                                { label: 'Date of Birth', icon: <Calendar className="w-3.5 h-3.5 text-teal-600" />, value: patient.dateOfBirth || 'N/A' },
-                                { label: 'Age', icon: <User className="w-3.5 h-3.5 text-teal-600" />, value: `${age || '--'} yrs` },
-                                { label: 'Contact', icon: <Phone className="w-3.5 h-3.5 text-teal-600" />, value: patient.phoneNumber || patient.contactNumber || '--' },
-                                { label: 'Marital Status', icon: <User className="w-3.5 h-3.5 text-teal-600" />, value: patient.maritalStatus || '--' },
-                                { label: 'Height', icon: <Ruler className="w-3.5 h-3.5 text-teal-600" />, value: patient.height || '--' },
-                                { label: 'Weight', icon: <Weight className="w-3.5 h-3.5 text-teal-600" />, value: patient.weight || '--' },
-                            ].map(item => (
-                                <div key={item.label} className="space-y-1">
-                                    <p className="text-[9px] sm:text-[10px] font-bold text-slate-500 uppercase tracking-widest">{item.label}</p>
-                                    <div className="flex items-center gap-1.5 text-slate-900 font-black text-xs sm:text-sm">
-                                        {item.icon}
-                                        <span className="truncate">{item.value}</span>
-                                    </div>
-                                </div>
-                            ))}
-                            {/* Emergency contact — slightly wider */}
-                            <div className="col-span-2 sm:col-span-1 space-y-1">
-                                <p className="text-[9px] sm:text-[10px] font-bold text-slate-500 uppercase tracking-widest">Emergency</p>
-                                <div className="flex items-center gap-1.5 text-slate-900 font-black text-xs sm:text-sm">
-                                    <UserPlus className="w-3.5 h-3.5 text-teal-600 shrink-0" />
-                                    <div className="flex flex-col leading-tight min-w-0">
-                                        <span className="truncate">{patient.emergencyContactName || '--'}</span>
-                                        {patient.emergencyContactPhone && (
-                                            <span className="text-slate-500 text-[10px] font-bold mt-0.5">{patient.emergencyContactPhone}</span>
-                                        )}
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-
-                        {/* Address */}
-                        {patient.address && (
-                            <div className="flex items-start gap-3 bg-slate-50/80 p-3 sm:p-4 rounded-xl sm:rounded-2xl border border-slate-100 mt-3">
-                                <div className="p-1.5 bg-white rounded-lg border border-slate-200 shadow-sm shrink-0">
-                                    <MapPin className="w-4 h-4 text-teal-600" />
-                                </div>
-                                <div>
-                                    <p className="text-[9px] sm:text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-1">Address</p>
-                                    <p className="text-xs sm:text-sm text-slate-900 font-black leading-relaxed">
-                                        {patient.address}{patient.city ? `, ${patient.city}` : ''}
-                                    </p>
-                                </div>
-                            </div>
-                        )}
-                    </div>
-                </div>
 
                 {/* ── AI Universal Early Screening Alert ── */}
                 {(healthParams || []).length > 0 && (() => {
@@ -379,15 +263,15 @@ export default function DoctorPatientProfileView({
 
                 {/* ── Sub-Navigation Tabs (Compact Sleek Segmented Control) ── */}
 
-                <div className="flex justify-center my-1 sm:my-2">
-                    <div className="bg-slate-100/90 p-1.5 rounded-2xl border border-slate-200/80 shadow-sm flex flex-nowrap items-center justify-start sm:justify-center gap-1 sm:gap-2 max-w-full overflow-x-auto no-scrollbar">
+                <div className="flex justify-center my-2 sm:my-3">
+                    <div className="bg-white/80 backdrop-blur-md p-1.5 rounded-full border border-slate-200/80 shadow-[0_8px_24px_-8px_rgba(15,23,42,0.14)] flex flex-nowrap items-center justify-start sm:justify-center gap-1 sm:gap-1.5 max-w-full overflow-x-auto no-scrollbar">
                         <button
                             type="button"
                             onClick={() => setActiveTab('profile')}
-                            className={`flex shrink-0 items-center gap-2 px-3.5 sm:px-5 py-2.5 rounded-xl font-black text-xs sm:text-sm transition-all duration-200 whitespace-nowrap ${
+                            className={`flex shrink-0 items-center gap-2 px-4 sm:px-5 py-2.5 rounded-full font-black text-xs sm:text-sm transition-all duration-300 whitespace-nowrap ${
                                 activeTab === 'profile'
-                                    ? 'bg-teal-600 text-white shadow-md shadow-teal-500/20'
-                                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                                    ? 'bg-gradient-to-r from-teal-600 to-sky-600 text-white shadow-md shadow-teal-500/25'
+                                    : 'text-slate-600 hover:text-teal-700 hover:bg-teal-50/70'
                             }`}
                         >
                             <User className="w-4 h-4" />
@@ -397,17 +281,17 @@ export default function DoctorPatientProfileView({
                         <button
                             type="button"
                             onClick={() => setActiveTab('timeline')}
-                            className={`flex shrink-0 items-center gap-2 px-3.5 sm:px-5 py-2.5 rounded-xl font-black text-xs sm:text-sm transition-all duration-200 whitespace-nowrap ${
+                            className={`flex shrink-0 items-center gap-2 px-4 sm:px-5 py-2.5 rounded-full font-black text-xs sm:text-sm transition-all duration-300 whitespace-nowrap ${
                                 activeTab === 'timeline'
-                                    ? 'bg-teal-600 text-white shadow-md shadow-teal-500/20'
-                                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                                    ? 'bg-gradient-to-r from-teal-600 to-sky-600 text-white shadow-md shadow-teal-500/25'
+                                    : 'text-slate-600 hover:text-teal-700 hover:bg-teal-50/70'
                             }`}
                         >
                             <Clock className="w-4 h-4" />
                             Health Timeline
                             {(timeline || []).length > 0 && (
                                 <span className={`px-2 py-0.5 text-[10px] rounded-full font-black ${
-                                    activeTab === 'timeline' ? 'bg-teal-700 text-white' : 'bg-slate-200/80 text-slate-700'
+                                    activeTab === 'timeline' ? 'bg-white/25 text-white' : 'bg-slate-200/80 text-slate-700'
                                 }`}>
                                     {(timeline || []).length}
                                 </span>
@@ -417,17 +301,17 @@ export default function DoctorPatientProfileView({
                         <button
                             type="button"
                             onClick={() => setActiveTab('diagnostic')}
-                            className={`flex shrink-0 items-center gap-2 px-3.5 sm:px-5 py-2.5 rounded-xl font-black text-xs sm:text-sm transition-all duration-200 whitespace-nowrap ${
+                            className={`flex shrink-0 items-center gap-2 px-4 sm:px-5 py-2.5 rounded-full font-black text-xs sm:text-sm transition-all duration-300 whitespace-nowrap ${
                                 activeTab === 'diagnostic'
-                                    ? 'bg-teal-600 text-white shadow-md shadow-teal-500/20'
-                                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                                    ? 'bg-gradient-to-r from-teal-600 to-sky-600 text-white shadow-md shadow-teal-500/25'
+                                    : 'text-slate-600 hover:text-teal-700 hover:bg-teal-50/70'
                             }`}
                         >
                             <Brain className="w-4 h-4" />
                             Diagnostic Pathway
                             {(diagnostics || []).length > 0 && (
                                 <span className={`px-2 py-0.5 text-[10px] rounded-full font-black ${
-                                    activeTab === 'diagnostic' ? 'bg-teal-700 text-white' : 'bg-slate-200/80 text-slate-700'
+                                    activeTab === 'diagnostic' ? 'bg-white/25 text-white' : 'bg-slate-200/80 text-slate-700'
                                 }`}>
                                     {(diagnostics || []).length}
                                 </span>
@@ -439,8 +323,10 @@ export default function DoctorPatientProfileView({
                 {/* ── PROFILE TAB CONTENT ── */}
                 {activeTab === 'profile' && (
                     <div className="space-y-4 sm:space-y-6 animate-in fade-in duration-300">
-                        {/* ── Check-In History (compact, right below profile) ── */}
-                        <CheckinHistorySection patientId={patient.id} />
+                        {/* ── Check-In History (styled frosted container) ── */}
+                        <div className="rounded-3xl bg-gradient-to-br from-white via-sky-50/35 to-teal-50/35 border border-sky-200/70 shadow-[0_12px_30px_-14px_rgba(14,116,144,0.18)] p-1">
+                            <CheckinHistorySection patientId={patient.id} />
+                        </div>
 
                         {/* ── Main Content Grid ── */}
                         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6">
@@ -509,20 +395,22 @@ export default function DoctorPatientProfileView({
                         })()}
 
                         {/* Latest External Diagnostic Lab Panel */}
-                        <section className="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-5">
+                        <section className="bg-gradient-to-br from-white via-teal-50/30 to-sky-50/40 rounded-3xl shadow-[0_12px_30px_-14px_rgba(15,23,42,0.15)] border border-teal-100/90 p-4 sm:p-6">
                             <div className="flex items-center justify-between mb-3 sm:mb-4">
                                 <div>
-                                    <h2 className="text-sm sm:text-base font-bold text-slate-800 flex items-center gap-2">
-                                        <Activity className="w-4 h-4 sm:w-5 sm:h-5 text-teal-600" />
+                                    <h2 className="text-sm sm:text-base font-black text-slate-900 flex items-center gap-2">
+                                        <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-teal-500 to-sky-600 text-white flex items-center justify-center shadow-sm">
+                                            <Activity className="w-4 h-4" />
+                                        </span>
                                         Latest External Diagnostic Lab Panel
                                     </h2>
-                                    <p className="text-[10px] text-slate-500 font-medium mt-0.5">
+                                    <p className="text-[11px] text-slate-500 font-medium mt-1">
                                         Verified Diagnostic Laboratory Report Data
                                     </p>
                                 </div>
                                 <Link
                                     href={`/doctor/patient/${patient.id}/history`}
-                                    className="text-xs font-bold text-teal-600 hover:text-teal-700 bg-teal-50 px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-lg border border-teal-100 transition-colors"
+                                    className="text-xs font-black text-white bg-gradient-to-r from-teal-600 to-sky-600 hover:from-teal-700 hover:to-sky-700 px-3.5 py-1.5 rounded-full shadow-sm transition-all"
                                 >
                                     View History
                                 </Link>
@@ -547,93 +435,6 @@ export default function DoctorPatientProfileView({
                             </div>
                         </section>
 
-
-                        {/* Known Allergies */}
-                        <section className="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-5">
-                            <h2 className="text-sm sm:text-base font-bold text-slate-800 mb-3 sm:mb-4 flex items-center gap-2">
-                                <AlertTriangle className="w-4 h-4 sm:w-5 sm:h-5 text-amber-500" />
-                                Known Allergies
-                            </h2>
-                            {allergies && allergies.length > 0 ? (
-                                <div className="flex flex-wrap gap-2 sm:gap-3">
-                                    {allergies.map((allergy: any) => (
-                                        <div key={allergy.id} className="bg-yellow-50/80 border border-yellow-200 px-2.5 py-2 sm:px-4 sm:py-2.5 rounded-xl flex items-center gap-2 sm:gap-3 shadow-sm transition-all hover:bg-yellow-100/80">
-                                            <div className="relative flex items-center justify-center shrink-0">
-                                                <div className="absolute w-5 h-5 bg-yellow-400 rounded-full animate-ping opacity-30"></div>
-                                                <span className="text-base sm:text-xl relative z-10 drop-shadow-sm">{getAllergySymbol(allergy.allergen)}</span>
-                                            </div>
-                                            <div className="flex flex-col">
-                                                <span className="text-yellow-800 font-extrabold text-xs sm:text-sm tracking-wide">{allergy.allergen}</span>
-                                                {allergy.reaction && <span className="text-[10px] sm:text-xs text-yellow-600 font-bold mt-0.5">{allergy.reaction}</span>}
-                                            </div>
-                                        </div>
-                                    ))}
-                                </div>
-                            ) : patient.allergies && patient.allergies.toLowerCase() !== 'none' && patient.allergies !== "undefined" ? (
-                                <div className="flex flex-wrap gap-2 sm:gap-3">
-                                    {patient.allergies.split(',').map((a: string) => a.trim()).filter(Boolean).map((allergy: string, idx: number) => (
-                                        <div key={idx} className="bg-yellow-50/80 border border-yellow-200 px-2.5 py-2 sm:px-4 sm:py-2.5 rounded-xl flex items-center gap-2 sm:gap-3 shadow-sm hover:bg-yellow-100/80">
-                                            <div className="relative flex items-center justify-center shrink-0">
-                                                <div className="absolute w-5 h-5 bg-yellow-400 rounded-full animate-ping opacity-30"></div>
-                                                <span className="text-base sm:text-xl relative z-10 drop-shadow-sm">{getAllergySymbol(allergy)}</span>
-                                            </div>
-                                            <span className="text-yellow-800 font-extrabold text-xs sm:text-sm tracking-wide">{allergy}</span>
-                                        </div>
-                                    ))}
-                                </div>
-                            ) : (
-                                <div className="flex items-center gap-2 text-green-700 bg-green-50 px-3 py-2.5 sm:px-4 sm:py-3 rounded-xl border border-green-100 font-medium text-xs sm:text-sm">
-                                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                                    <span>No known allergies recorded.</span>
-                                </div>
-                            )}
-                        </section>
-
-                        {/* Past Surgeries */}
-                        <section className="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-5">
-                            <h2 className="text-sm sm:text-base font-bold text-slate-800 mb-3 sm:mb-4 flex items-center gap-2">
-                                <Syringe className="w-4 h-4 sm:w-5 sm:h-5 text-indigo-500" />
-                                Past Surgeries
-                            </h2>
-                            {patient.pastSurgeries && patient.pastSurgeries !== "undefined" && patient.pastSurgeries.toLowerCase() !== "none" ? (
-                                <div className="flex flex-wrap gap-2 sm:gap-3">
-                                    {patient.pastSurgeries.split(',').map((s: string) => s.trim()).filter(Boolean).map((surgery: string, idx: number) => (
-                                        <div key={idx} className="bg-indigo-50/80 text-indigo-900 pr-3 pl-2.5 py-2 sm:pr-4 sm:pl-3 rounded-xl border border-indigo-100 font-bold text-xs sm:text-sm flex items-center gap-2 shadow-sm hover:bg-indigo-100/80">
-                                            <span className="text-base sm:text-xl drop-shadow-sm">{getSurgerySymbol(surgery)}</span>
-                                            <span className="tracking-wide">{surgery}</span>
-                                        </div>
-                                    ))}
-                                </div>
-                            ) : (
-                                <p className="text-slate-500 font-medium text-xs sm:text-sm bg-slate-50 px-3 py-2.5 sm:px-4 sm:py-3 rounded-xl border border-slate-100 flex items-center gap-2">
-                                    <span className="text-base sm:text-lg">⚪</span>
-                                    None recorded
-                                </p>
-                            )}
-                        </section>
-
-                        {/* Lifestyle */}
-                        <section className="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-5">
-                            <h2 className="text-sm sm:text-base font-bold text-slate-800 mb-3 sm:mb-4 flex items-center gap-2">
-                                <Heart className="w-4 h-4 sm:w-5 sm:h-5 text-pink-500" />
-                                Lifestyle
-                            </h2>
-                            {patient.lifestyle && patient.lifestyle !== "undefined" && patient.lifestyle.toLowerCase() !== "none" ? (
-                                <div className="flex flex-wrap gap-2 sm:gap-3">
-                                    {patient.lifestyle.split(',').map((item: string) => item.trim()).filter(Boolean).map((item: string, idx: number) => (
-                                        <div key={idx} className="bg-pink-50/80 text-pink-900 pr-3 pl-2.5 py-2 sm:pr-4 sm:pl-3 rounded-xl border border-pink-100 font-bold text-xs sm:text-sm flex items-center gap-2 shadow-sm hover:bg-pink-100/80">
-                                            <span className="text-base sm:text-xl drop-shadow-sm">{getLifestyleSymbol(item)}</span>
-                                            <span className="tracking-wide capitalize">{item}</span>
-                                        </div>
-                                    ))}
-                                </div>
-                            ) : (
-                                <p className="text-slate-500 font-medium text-xs sm:text-sm bg-slate-50 px-3 py-2.5 sm:px-4 sm:py-3 rounded-xl border border-slate-100 flex items-center gap-2">
-                                    <span className="text-base sm:text-lg">⚪</span>
-                                    No details available
-                                </p>
-                            )}
-                        </section>
                     </div>
 
                     {/* ── Right Column ── */}
@@ -764,246 +565,90 @@ export default function DoctorPatientProfileView({
                             </section>
                         )}
 
-                        {/* Private Clinical Notes */}
-                        <section className="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-6 flex flex-col relative overflow-hidden">
-                            <div className="absolute left-0 top-0 bottom-0 w-1 bg-amber-500" />
-                            <div className="flex items-center justify-between mb-3 sm:mb-4">
-                                <h2 className="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-2">
-                                    <FileEdit className="w-4 h-4 sm:w-5 sm:h-5 text-teal-600" />
-                                    Private Clinical Notes
-                                </h2>
-                                <span className="text-[10px] font-black text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-md flex items-center gap-1 uppercase tracking-wider">
-                                    🔒 Clinician Confidential (Doctor Only)
-                                </span>
-                            </div>
-                            <div className="space-y-4">
-                                {privateNotes && privateNotes.length > 0 ? (
-                                    <div className="flex flex-col gap-3">
-                                        {privateNotes.map((note: any, idx: number) => {
-                                            const noteDate = new Date(note.createdAt);
-                                            const formattedDate = noteDate.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-                                            const formattedTime = noteDate.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
-
-                                            return (
-                                                <div key={note.id || idx} className="bg-slate-50 p-3 sm:p-4 rounded-xl border border-slate-100 relative">
-                                                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 mb-2 sm:mb-3 pb-2 border-b border-slate-200/60">
-                                                        <div className="flex items-center gap-2">
-                                                            <div className="w-7 h-7 rounded-full bg-teal-100 flex items-center justify-center flex-shrink-0">
-                                                                <Stethoscope className="w-3.5 h-3.5 text-teal-700" />
-                                                            </div>
-                                                            <div>
-                                                                <p className="text-xs sm:text-sm font-bold text-slate-800 leading-tight">{note.doctorName}</p>
-                                                                {note.clinicName && (
-                                                                    <p className="text-[10px] sm:text-xs font-semibold text-slate-500 mt-0.5 flex items-center gap-1">
-                                                                        <span>🏥</span> {note.clinicName}
-                                                                    </p>
-                                                                )}
-                                                            </div>
-                                                        </div>
-                                                        <div className="flex sm:flex-col items-center sm:items-end gap-2 sm:gap-0 mt-1 sm:mt-0">
-                                                            <div className="flex items-center gap-1 text-[10px] sm:text-xs font-bold text-slate-500 bg-white px-2 py-0.5 rounded border border-slate-200">
-                                                                <Calendar className="w-3 h-3 text-teal-600" />
-                                                                {formattedDate}
-                                                            </div>
-                                                            <div className="flex items-center gap-1 text-[10px] sm:text-xs font-bold text-slate-500 bg-white px-2 py-0.5 rounded border border-slate-200 sm:mt-1">
-                                                                <Clock className="w-3 h-3 text-teal-600" />
-                                                                {formattedTime}
-                                                            </div>
-                                                        </div>
-                                                    </div>
-                                                    <div className="text-xs sm:text-sm text-slate-700 leading-relaxed whitespace-pre-wrap pl-1">
-                                                        {note.noteContent}
-                                                    </div>
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
-                                ) : (
-                                    <div className="text-slate-400 italic text-xs sm:text-sm">No clinical notes added for this patient.</div>
-                                )}
-                            </div>
-                        </section>
-
-                        {/* Current Medications */}
-                        <section className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
-                            <div className="px-4 py-3 sm:p-5 border-b border-slate-100 flex items-center justify-between">
-                                <h2 className="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-2">
-                                    <Pill className="w-4 h-4 sm:w-5 sm:h-5 text-purple-600" />
-                                    Current Medications
-                                </h2>
-                                <Link
-                                    href={`/doctor/consultation/${patient.id}?tab=meds`}
-                                    className="text-xs font-bold text-purple-600 hover:text-purple-700 bg-purple-50 hover:bg-purple-100 border border-purple-200 px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-lg transition-colors"
-                                >
-                                    + Prescribe New
-                                </Link>
-                            </div>
-
-                            {displayMedications.length > 0 ? (
-                                <div className="divide-y divide-slate-100">
-                                    {displayMedications.map((med: any) => (
-                                        <div
-                                            key={med.id}
-                                            className={`px-4 py-3 sm:p-4 hover:bg-slate-50 transition-colors group ${isLoading === med.id ? 'opacity-50 pointer-events-none' : ''} ${med.status === 'Hidden' ? 'opacity-50 grayscale bg-slate-50/50' : ''}`}
-                                        >
-                                            <div className="flex items-center justify-between gap-2">
-                                                {/* Med Info */}
-                                                <div className="flex items-center gap-2.5 sm:gap-4 min-w-0 flex-1">
-                                                    <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-slate-100 flex items-center justify-center flex-shrink-0 text-slate-400">
-                                                        <Pill className="w-4 h-4 sm:w-5 sm:h-5" />
-                                                    </div>
-                                                    <div className="min-w-0">
-                                                        <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap mb-0.5">
-                                                            <h4 className={`font-bold text-xs sm:text-sm ${med.status === 'Hidden' ? 'text-slate-500 line-through' : 'text-slate-900'}`}>{med.name}</h4>
-                                                            <span className={`text-[9px] sm:text-[10px] font-bold px-1.5 py-0.5 rounded-full border ${med.status === 'Active' ? 'bg-green-50 text-green-700 border-green-100' : med.status === 'Hidden' ? 'bg-slate-200 text-slate-500 border-slate-300' : 'bg-slate-100 text-slate-500 border-slate-200'}`}>
-                                                                {med.status.toUpperCase()}
-                                                            </span>
-                                                            {/* Duration badge */}
-                                                            {med.durationDays && (() => {
-                                                                const remaining = getDaysRemaining(med);
-                                                                if (med.status === 'Active' && remaining !== null) {
-                                                                    return (
-                                                                        <span className={`text-[9px] sm:text-[10px] font-bold px-1.5 py-0.5 rounded-full border ${remaining <= 2 ? 'bg-orange-50 text-orange-700 border-orange-200' : 'bg-blue-50 text-blue-700 border-blue-200'}`}>
-                                                                            ⏱ {remaining > 0 ? `${remaining}d left` : 'Ending today'}
-                                                                        </span>
-                                                                    );
-                                                                }
-                                                                return (
-                                                                    <span className="text-[9px] sm:text-[10px] font-bold px-1.5 py-0.5 rounded-full border bg-slate-50 text-slate-500 border-slate-200">
-                                                                        {med.durationDays}d course
-                                                                    </span>
-                                                                );
-                                                            })()}
-                                                        </div>
-                                                        <p className="text-[10px] sm:text-xs text-slate-500 font-medium">
-                                                            {med.dosage} • {med.frequency}
-                                                            {med.purpose && <span className="ml-1 text-slate-400">• For {med.purpose}</span>}
-                                                        </p>
-                                                    </div>
-                                                </div>
-
-                                                {/* Action Buttons */}
-                                                <div className="flex items-center gap-1 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity flex-shrink-0">
-                                                    {med.status === 'Active' && (
-                                                        <button
-                                                            onClick={() => handleMedAction('stop', med)}
-                                                            className="flex items-center gap-1 p-1.5 sm:px-2.5 sm:py-1.5 text-[10px] sm:text-xs font-bold text-red-600 bg-white border border-slate-200 hover:border-red-200 hover:bg-red-50 rounded-md transition-all"
-                                                            title="Stop"
-                                                        >
-                                                            <Square className="w-3 h-3 fill-current" />
-                                                            <span className="hidden sm:inline">Stop</span>
-                                                        </button>
-                                                    )}
-                                                    {med.status === 'Stopped' && (
-                                                        <button
-                                                            onClick={() => handleMedAction('resume', med)}
-                                                            className="flex items-center gap-1 p-1.5 sm:px-2.5 sm:py-1.5 text-[10px] sm:text-xs font-bold text-green-600 bg-white border border-slate-200 hover:border-green-200 hover:bg-green-50 rounded-md transition-all"
-                                                            title="Resume"
-                                                        >
-                                                            <Play className="w-3 h-3 fill-current" />
-                                                            <span className="hidden sm:inline">Resume</span>
-                                                        </button>
-                                                    )}
-                                                    <button
-                                                        onClick={() => openEditModal(med)}
-                                                        className="flex items-center gap-1 p-1.5 sm:px-2.5 sm:py-1.5 text-[10px] sm:text-xs font-bold text-blue-600 bg-white border border-slate-200 hover:border-blue-200 hover:bg-blue-50 rounded-md transition-all"
-                                                        title="Edit"
-                                                    >
-                                                        <Edit2 className="w-3 h-3" />
-                                                        <span className="hidden sm:inline">Edit</span>
-                                                    </button>
-                                                    {med.status !== 'Hidden' ? (
-                                                        <button
-                                                            onClick={() => handleMedAction('hide', med)}
-                                                            className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-md transition-colors"
-                                                            title="Hide from list"
-                                                        >
-                                                            <EyeOff className="w-4 h-4" />
-                                                        </button>
-                                                    ) : (
-                                                        <button
-                                                            onClick={() => handleMedAction('unhide', med)}
-                                                            className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-md transition-colors"
-                                                            title="Show in list"
-                                                        >
-                                                            <Eye className="w-4 h-4" />
-                                                        </button>
-                                                    )}
-                                                </div>
-                                            </div>
-                                        </div>
-                                    ))}
+                        {/* Combined: Vertical Side Tags (left) + 3D Rotatable Medications (right) — no outer white box */}
+                        <section className="py-2 overflow-visible">
+                            <div className="flex flex-col md:flex-row items-start gap-5 sm:gap-6">
+                                <div className="w-full md:w-44 shrink-0">
+                                    <SideFileTags
+                                        allergies={allergies && allergies.length > 0 ? allergies.map((a: any) => a.allergen) : patient.allergies}
+                                        pastSurgeries={patient.pastSurgeries}
+                                        lifestyle={patient.lifestyle}
+                                    />
                                 </div>
-                            ) : (
-                                <div className="text-center py-8 sm:py-12">
-                                    <div className="w-10 h-10 sm:w-12 sm:h-12 bg-slate-50 rounded-full flex items-center justify-center mx-auto mb-3">
-                                        <Pill className="w-5 h-5 sm:w-6 sm:h-6 text-slate-300" />
-                                    </div>
-                                    <p className="text-slate-500 text-xs sm:text-sm font-medium">No active medications prescribed.</p>
+                                <div className="flex-1 w-full min-w-0">
+                                    <MedicationsOrbital3D
+                                        medications={displayMedications}
+                                        patientId={patient.id}
+                                        isLoadingId={isLoading}
+                                        onAction={(med, action) => handleMedAction(action, med)}
+                                        onEdit={(med) => setEditingMed(med)}
+                                    />
                                 </div>
-                            )}
-                        </section>
-
-                        {/* Lab Reports */}
-                        <section className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-visible">
-                            <div className="px-4 py-3 sm:p-5 border-b border-slate-100 flex items-center justify-between">
-                                <h2 className="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-2">
-                                    <FileText className="w-4 h-4 sm:w-5 sm:h-5 text-red-500" />
-                                    Lab Reports
-                                </h2>
-                                <span className="text-xs font-bold text-slate-400 bg-slate-50 px-2 py-1 rounded-md">{reports.length} Files</span>
                             </div>
-
-                            {reports.length > 0 ? (
-                                <DoctorReportDrawer3D
-                                    reports={reports}
-                                    onDeleteReport={handleDeleteReport}
-                                />
-                            ) : (
-                                <div className="text-center py-8 sm:py-12">
-                                    <div className="w-10 h-10 sm:w-12 sm:h-12 bg-slate-50 rounded-full flex items-center justify-center mx-auto mb-3">
-                                        <FileText className="w-5 h-5 sm:w-6 sm:h-6 text-slate-300" />
-                                    </div>
-                                    <p className="text-slate-400 font-medium text-xs sm:text-sm">No reports uploaded yet</p>
-                                </div>
-                            )}
                         </section>
                     </div>
                 </div>
 
-            {/* ══ Consultation History ══ */}
-            <div className="mt-4 sm:mt-6">
-                <section className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+            {/* ══ Side-by-side: Lab Reports (3D Drawer) + Consultation History (3D Semi-Ring) ══ */}
+            <div className="mt-6 sm:mt-8 grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+                {/* Lab Reports */}
+                <section className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-visible">
+                    <div className="px-4 py-3 sm:p-5 border-b border-slate-100 flex items-center justify-between">
+                        <h2 className="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-2">
+                            <FileText className="w-4 h-4 sm:w-5 sm:h-5 text-red-500" />
+                            Lab Reports
+                        </h2>
+                        <span className="text-xs font-bold text-slate-400 bg-slate-50 px-2 py-1 rounded-md">{reports.length} Files</span>
+                    </div>
 
-                    {/* Header */}
-                    <div className="bg-gradient-to-r from-teal-600 to-teal-500 px-5 py-4 sm:px-6 sm:py-5 flex items-center justify-between">
-                        <div className="flex items-center gap-3">
-                            <div className="w-9 h-9 rounded-xl bg-white/20 border border-white/30 flex items-center justify-center flex-shrink-0">
-                                <Stethoscope className="w-5 h-5 text-white" />
+                    {reports.length > 0 ? (
+                        <DoctorReportDrawer3D
+                            reports={reports}
+                            onDeleteReport={handleDeleteReport}
+                        />
+                    ) : (
+                        <div className="text-center py-8 sm:py-12">
+                            <div className="w-10 h-10 sm:w-12 sm:h-12 bg-slate-50 rounded-full flex items-center justify-center mx-auto mb-3">
+                                <FileText className="w-5 h-5 sm:w-6 sm:h-6 text-slate-300" />
                             </div>
+                            <p className="text-slate-400 font-medium text-xs sm:text-sm">No reports uploaded yet</p>
+                        </div>
+                    )}
+                </section>
+
+                {/* Consultation History (clean heading + 3D orbital ring, no heavy card box) */}
+                <div>
+                    <div className="flex items-center justify-between mb-3 px-1">
+                        <div className="flex items-center gap-2.5">
+                            <Stethoscope className="w-5 h-5 text-teal-600" />
                             <div>
-                                <h2 className="text-base sm:text-lg font-black text-white tracking-tight">Consultation History</h2>
-                                <p className="text-[11px] font-semibold text-teal-100 mt-0.5">Full visit records — visible to all doctors</p>
+                                <h2 className="text-base sm:text-lg font-black text-slate-900 tracking-tight">Consultation History</h2>
+                                <p className="text-[11px] font-semibold text-slate-500">Full visit records — visible to all doctors</p>
                             </div>
                         </div>
-                        <div className="flex-shrink-0 bg-white/20 border border-white/30 text-white text-xs font-black px-3 py-1.5 rounded-full">
+                        <span className="bg-teal-50 border border-teal-200 text-teal-700 text-xs font-black px-3 py-1 rounded-full">
                             {(consultationHistory || []).length} {(consultationHistory || []).length === 1 ? 'Visit' : 'Visits'}
-                        </div>
+                        </span>
                     </div>
 
                     {(consultationHistory || []).length > 0 ? (
-                        <ConsultationOrbitalRing3D consultations={consultationHistory as any[]} />
+                        <div className="rounded-3xl overflow-visible">
+                            <ConsultationOrbitalRing3D consultations={consultationHistory as any[]} />
+                        </div>
                     ) : (
-                        <div className="text-center py-16">
-                            <div className="w-16 h-16 bg-slate-100 rounded-2xl flex items-center justify-center mx-auto mb-4">
-                                <Stethoscope className="w-8 h-8 text-slate-300" />
+                        <div className="text-center py-12">
+                            <div className="w-14 h-14 bg-slate-100 rounded-2xl flex items-center justify-center mx-auto mb-3">
+                                <Stethoscope className="w-7 h-7 text-slate-300" />
                             </div>
                             <p className="text-slate-500 font-black text-base">No Consultation History</p>
                             <p className="text-slate-400 text-sm font-medium mt-1">Records will appear here after completing a consultation</p>
                         </div>
                     )}
-                </section>
+                </div>
             </div>
+
+            {/* Pinned Flippable Sticky Notes for Private Clinical Notes */}
+            <FloatingStickyNotes notes={privateNotes || []} />
         </div>
     )}
 

@@ -35,7 +35,7 @@ export default function ConsultationOrbitalRing3D({ consultations }: Consultatio
     return (
         <div
             onWheel={handleWheel}
-            className="relative w-full bg-gradient-to-br from-[#F4F6F9] via-[#EDF2F7] to-[#E6EEF2] px-4 sm:px-6 py-6 overflow-hidden select-none"
+            className="relative w-full bg-transparent px-4 sm:px-6 py-6 overflow-visible select-none"
         >
             {/* Main vertical semi-ring stage */}
             <div className="relative mx-auto max-w-2xl flex items-center gap-3 sm:gap-4">
